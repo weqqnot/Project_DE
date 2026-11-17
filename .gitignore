@@ -1,0 +1,16 @@
+# Bien moi truong - chua password/secret thuc te, khong push len git
+.env
+
+# Log runtime cua Airflow (sinh ra khi container chay, khong phai code)
+infrastructure/airflow/logs/*
+!infrastructure/airflow/logs/.gitkeep
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
