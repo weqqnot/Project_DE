@@ -37,42 +37,27 @@ services:
   # ======================================================================
   # MinIO — S3-compatible object storage cho Iceberg warehouse
   # ======================================================================
+  # Image Bitnami: bundle san ca mc client, tu tao bucket qua MINIO_DEFAULT_BUCKETS
   minio:
     image: ${MINIO_IMAGE}
     container_name: minio
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_DEFAULT_BUCKETS: ${MINIO_BUCKET}
+      MINIO_BROWSER: "on"
     ports:
       - "${MINIO_API_PORT}:9000"
       - "${MINIO_CONSOLE_PORT}:9001"
     volumes:
-      - minio_data:/data
+      - minio_data:/bitnami/minio/data
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 15s
-    networks:
-      - lakehouse_net
-
-  # MinIO Client — tạo bucket warehouse khi khởi động, chạy 1 lần rồi tắt
-  mc:
-    image: ${MC_IMAGE}
-    container_name: mc
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: ["/bin/sh", "/init/create-buckets.sh"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_BUCKET: ${MINIO_BUCKET}
-    volumes:
-      - ./infrastructure/minio/init:/init
     networks:
       - lakehouse_net
 
@@ -118,8 +103,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      mc:
-        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
     environment:
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
       CATALOG_URI: jdbc:postgresql://postgres:5432/${ICEBERG_CATALOG_DB}
@@ -202,7 +187,10 @@ services:
         condition: service_healthy
     environment: &airflow-common-env
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER}:${AIRFLOW_DB_PASSWORD}@postgres:5432/${AIRFLOW_DB}
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py
+      AIRFLOW_DB_USER: ${AIRFLOW_DB_USER}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      AIRFLOW_DB: ${AIRFLOW_DB}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     user: "${AIRFLOW_UID}:0"
@@ -210,6 +198,7 @@ services:
     command:
       - -c
       - |
+        set -e
         airflow db migrate
         airflow users create \
           --username "${AIRFLOW_ADMIN_USER}" \

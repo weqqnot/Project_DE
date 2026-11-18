@@ -23,6 +23,8 @@ Mở file `.env` vừa tạo, đổi toàn bộ giá trị `changeme` thành pas
 > - `infrastructure/trino/etc/catalog/oracle.properties`
 > - `infrastructure/spark/conf/spark-defaults.conf`
 
+> **Riêng `SUPERSET_DB_PASSWORD` — không được chứa ký tự `@ : / ? #`...** Password này bị nhúng vào connection string nội bộ của Superset; Superset/Alembic tự ghép lại chuỗi này ở nhiều điểm mà không có cách override từ bên ngoài, nên ký tự URL-reserved sẽ làm vỡ kết nối tới Postgres (chi tiết xem [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) mục 2). `AIRFLOW_DB_PASSWORD` không bị giới hạn này (đã tự xử lý qua script `render_db_conn.py`).
+
 ## 3. Chạy hạ tầng
 
 ```bash
@@ -60,7 +62,6 @@ project-de/
 │   └── huong-dan-chay-ha-tang.md   # Hướng dẫn chạy, truy cập, troubleshooting
 └── infrastructure/       # Config & init script cho từng service
     ├── airflow/{config,dags,logs,plugins}/
-    ├── minio/init/
     ├── oracle/init/
     ├── postgres/init/
     ├── spark/conf/
