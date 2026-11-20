@@ -63,11 +63,11 @@ Iceberg REST Catalog — service trung gian quản lý **metadata của table Ic
 - Phải chờ cả `postgres` (có DB để lưu catalog) và `minio` (bucket đã tồn tại) healthy.
 
 ### 2.5. `spark-master` / `spark-worker`
-Cluster Spark ở mode tối giản (1 master + 1 worker), dùng để chạy job đọc/transform/viết dữ liệu vào table Iceberg qua REST catalog ở trên. Dùng image `bitnamilegacy/spark` (lý do đổi tên org giống MinIO — xem mục 2.2: `bitnami/spark:3.5` bản tag cụ thể cũng bị khoá pull công khai).
-- `SPARK_MODE`: image Bitnami dùng biến này để quyết định container đóng vai trò `master` hay `worker`.
-- `spark-worker` cần `SPARK_MASTER_URL` để biết địa chỉ master cần đăng ký vào (`spark://spark-master:7077` — gọi qua tên service nhờ cùng network).
-- `SPARK_WORKER_CORES` / `SPARK_WORKER_MEMORY`: giới hạn tài nguyên worker được cấp để xử lý task.
-- Cả hai cùng mount `./infrastructure/spark/conf` — nơi đặt `spark-defaults.conf` để khai báo các package Iceberg/S3 và thông tin catalog, áp dụng chung cho mọi job submit vào cluster này. Lưu ý: khi container chạy, Bitnami tự copy thêm các file `*.template` mặc định vào chính thư mục bind-mount này — không cần quan tâm, không ảnh hưởng tới `spark-defaults.conf` của mình.
+Cluster Spark ở mode tối giản (1 master + 1 worker), dùng để chạy job đọc/transform/viết dữ liệu vào table Iceberg qua REST catalog ở trên. Dùng image **chính thức** `apache/spark:3.5.5` (Apache Software Foundation publish, không bị khoá pull như Bitnami/MinIO), build thêm qua `infrastructure/spark/Dockerfile` thành image `lakehouse-spark:3.5.5`.
+- Không dùng `SPARK_MODE` như Bitnami — image chính thức không có entrypoint tự detect master/worker, nên `command:` gọi thẳng `spark-class org.apache.spark.deploy.master.Master` (hoặc `...worker.Worker`) kèm các flag `--host/--port/--webui-port` (master) hay `--cores/--memory/--webui-port` (worker, lấy giá trị từ `SPARK_WORKER_CORES`/`SPARK_WORKER_MEMORY` qua compose interpolation `${...}`), và địa chỉ master `spark://spark-master:7077` được truyền thẳng làm tham số cuối của `spark-worker`.
+- Cả hai cùng mount `./infrastructure/spark/conf` vào `/opt/spark/conf` (path của image chính thức, khác `/opt/bitnami/spark/conf` của Bitnami trước đây) — nơi đặt `spark-defaults.conf` khai báo package Iceberg/S3 và thông tin catalog.
+- **`infrastructure/spark/Dockerfile`**: image gốc `apache/spark:3.5.5` chạy Ubuntu 20.04 kèm Python 3.8 mặc định, trong khi driver Spark (chạy từ container Airflow, deploy-mode `client`) dùng Python 3.12 — PySpark bắt buộc driver/executor phải khớp **minor version** Python, nếu không sẽ lỗi `PYTHON_VERSION_MISMATCH`. Dockerfile này build thêm Python 3.12 từ source (tải trực tiếp từ python.org, không dùng PPA deadsnakes vì từng gặp PPA resolve nhầm gói không liên quan trên Ubuntu 20.04) và cài vào `/usr/local/bin/python3.12`.
+- Chỉ build Python vào image là **chưa đủ** — phải khai báo thêm Spark conf `spark.pyspark.python=/usr/local/bin/python3.12` ở phía job submit (xem `tests/dags/*.py`, dùng tham số `conf` của `SparkSubmitOperator`) để driver chỉ định đúng executable này cho executor dùng. PySpark **không tự đọc** biến môi trường `PYSPARK_PYTHON`/`spark.executorEnv.PYSPARK_PYTHON` đặt sẵn trong image executor — giá trị thực sự được dùng đến từ Spark conf `spark.pyspark.python` do driver truyền xuống lúc submit job.
 
 ### 2.6. `trino`
 Query engine SQL, đóng vai trò lớp **truy vấn** phục vụ Superset (và người dùng trực tiếp), có thể query thẳng table Iceberg (qua `iceberg-rest`) cũng như federation sang Postgres/Oracle.
@@ -75,7 +75,8 @@ Query engine SQL, đóng vai trò lớp **truy vấn** phục vụ Superset (và
 - `depends_on.iceberg-rest.condition: service_started`: chỉ cần container đã start (REST catalog không có healthcheck riêng) là Trino có thể start theo — việc catalog có sẵn sàng thật hay chưa do Trino tự retry khi connector `iceberg` được dùng.
 
 ### 2.7. `airflow-init` / `airflow-webserver` / `airflow-scheduler`
-Ba container cùng dùng 1 image Airflow nhưng đóng 3 vai trò khác nhau trong một cụm Airflow chạy `LocalExecutor`:
+Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dockerfile` thành `lakehouse-airflow:2.9.3`) nhưng đóng 3 vai trò khác nhau trong một cụm Airflow chạy `LocalExecutor`:
+- **`infrastructure/airflow/Dockerfile`**: image gốc `apache/airflow:2.9.3` không có JVM — cần JVM để `spark-submit`/PySpark chạy được từ bên trong container Airflow (dùng `SparkSubmitOperator` với `deploy_mode=client`, tức tiến trình driver Spark chạy ngay trong container Airflow chứ không phải trên `spark-master`). Dockerfile cài thêm `openjdk-17-jre-headless` và pin `apache-airflow-providers-apache-spark`, `pyspark` (khớp version `3.5.5` với `spark-master`/`spark-worker` — xem mục 2.5).
 - **`airflow-init`**: job chạy một lần — `airflow db migrate` (tạo schema trong Postgres) rồi `airflow users create` (tạo user admin). Không có `restart`, không expose port, chỉ chạy xong rồi thoát.
 - **`airflow-webserver`**: chạy UI quản trị Airflow, expose cổng `${AIRFLOW_WEBSERVER_PORT}` ra ngoài; có `healthcheck` gọi endpoint `/health`.
 - **`airflow-scheduler`**: tiến trình lập lịch, quét `dags/` và kích hoạt task — không cần expose port vì không có giao diện riêng.
@@ -86,7 +87,8 @@ Ba container cùng dùng 1 image Airflow nhưng đóng 3 vai trò khác nhau tro
 - `airflow-webserver`/`airflow-scheduler` đều `depends_on.airflow-init.condition: service_completed_successfully` — phải migrate DB xong mới được start, tránh lỗi "chưa có schema".
 
 ### 2.8. `superset-init` / `superset`
-Hai container cùng image Superset, mô hình init-job + service tương tự Airflow:
+Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfile` thành `lakehouse-superset:3.1.0`), mô hình init-job + service tương tự Airflow:
+- **`infrastructure/superset/Dockerfile`**: image gốc `apache/superset:3.1.0` **không có sẵn driver kết nối Trino** (chỉ có `PyHive`, một driver khác không tương thích) — nếu dùng thẳng image gốc, tạo database connection kiểu Trino trong Superset UI sẽ báo lỗi `Could not load database driver: TrinoEngineSpec`. Dockerfile cài thêm `pip install trino sqlalchemy-trino` để đăng ký đúng dialect SQLAlchemy cho Trino.
 - **`superset-init`**: chạy `superset db upgrade` (tạo/migrate schema metadata của Superset trong Postgres), `superset fab create-admin` (tạo user admin), `superset init` (tạo role/permission mặc định). Chạy xong thì thoát.
 - **`superset`**: service chạy thật, expose UI qua cổng `${SUPERSET_PORT}` (8088), chỉ start sau khi `superset-init` hoàn tất thành công.
 - `DATABASE_*`: các biến mà image Superset dùng để tự sinh connection string tới Postgres (DB `superset`) cho metadata của chính Superset — khác với các connection mà người dùng sẽ khai báo trong UI để Superset query dữ liệu qua Trino.
