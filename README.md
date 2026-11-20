@@ -60,13 +60,16 @@ project-de/
 ├── docs/                 # Tài liệu chi tiết
 │   ├── docker-compose-guide.md     # Giải thích ý nghĩa từng field trong docker-compose.yml
 │   └── huong-dan-chay-ha-tang.md   # Hướng dẫn chạy, truy cập, troubleshooting
-└── infrastructure/       # Config & init script cho từng service
-    ├── airflow/{config,dags,logs,plugins}/
-    ├── oracle/init/
-    ├── postgres/init/
-    ├── spark/conf/
-    ├── superset/
-    └── trino/etc/catalog/
+├── infrastructure/       # Config, Dockerfile & init script cho từng service
+│   ├── airflow/{Dockerfile,config,logs,plugins}/   # Dockerfile: build thêm JDK + pin pyspark
+│   ├── oracle/init/
+│   ├── postgres/init/
+│   ├── spark/{Dockerfile,conf}/       # Dockerfile: build thêm Python 3.12 (khớp driver Airflow)
+│   ├── superset/{Dockerfile,superset_config.py}/  # Dockerfile: build thêm driver Trino
+│   └── trino/etc/catalog/
+└── tests/                # DAG + job Spark dùng để test connectivity (mount vào container Airflow)
+    ├── dags/
+    └── jobs/
 ```
 
 ## 6. Tài liệu chi tiết

@@ -126,34 +126,54 @@ services:
   # Apache Spark — Master & Worker, đọc/viết Iceberg table qua REST catalog
   # ======================================================================
   spark-master:
-    image: ${SPARK_IMAGE}
+    build:
+      context: ./infrastructure/spark
+      args:
+        SPARK_IMAGE: ${SPARK_IMAGE}
+    image: lakehouse-spark:3.5.5
     container_name: spark-master
     restart: unless-stopped
-    environment:
-      SPARK_MODE: master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
     ports:
       - "${SPARK_MASTER_PORT}:7077"
       - "${SPARK_MASTER_UI_PORT}:8080"
     volumes:
-      - ./infrastructure/spark/conf:/opt/bitnami/spark/conf
+      - ./infrastructure/spark/conf:/opt/spark/conf
     networks:
       - lakehouse_net
 
   spark-worker:
-    image: ${SPARK_IMAGE}
+    build:
+      context: ./infrastructure/spark
+      args:
+        SPARK_IMAGE: ${SPARK_IMAGE}
+    image: lakehouse-spark:3.5.5
     container_name: spark-worker
     restart: unless-stopped
     depends_on:
       - spark-master
-    environment:
-      SPARK_MODE: worker
-      SPARK_MASTER_URL: spark://spark-master:7077
-      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES}
-      SPARK_WORKER_MEMORY: ${SPARK_WORKER_MEMORY}
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - --cores
+      - "${SPARK_WORKER_CORES}"
+      - --memory
+      - "${SPARK_WORKER_MEMORY}"
+      - --webui-port
+      - "8081"
+      - spark://spark-master:7077
     ports:
       - "${SPARK_WORKER_UI_PORT}:8081"
     volumes:
-      - ./infrastructure/spark/conf:/opt/bitnami/spark/conf
+      - ./infrastructure/spark/conf:/opt/spark/conf
     networks:
       - lakehouse_net
 
@@ -180,7 +200,11 @@ services:
   # Apache Airflow — init (migrate DB + tạo admin), webserver, scheduler
   # ======================================================================
   airflow-init:
-    image: ${AIRFLOW_IMAGE}
+    build:
+      context: ./infrastructure/airflow
+      args:
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
+    image: lakehouse-airflow:2.9.3
     container_name: airflow-init
     depends_on:
       postgres:
@@ -193,6 +217,8 @@ services:
       AIRFLOW_DB: ${AIRFLOW_DB}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
+      AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
+      AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     user: "${AIRFLOW_UID}:0"
     entrypoint: /bin/bash
     command:
@@ -208,15 +234,20 @@ services:
           --role Admin \
           --email "${AIRFLOW_ADMIN_EMAIL}" || true
     volumes:
-      - ./infrastructure/airflow/dags:/opt/airflow/dags
+      - ./tests/dags:/opt/airflow/dags
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
+      - ./tests/jobs:/opt/airflow/jobs
     networks:
       - lakehouse_net
 
   airflow-webserver:
-    image: ${AIRFLOW_IMAGE}
+    build:
+      context: ./infrastructure/airflow
+      args:
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
+    image: lakehouse-airflow:2.9.3
     container_name: airflow-webserver
     restart: unless-stopped
     depends_on:
@@ -228,10 +259,11 @@ services:
     ports:
       - "${AIRFLOW_WEBSERVER_PORT}:8080"
     volumes:
-      - ./infrastructure/airflow/dags:/opt/airflow/dags
+      - ./tests/dags:/opt/airflow/dags
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
+      - ./tests/jobs:/opt/airflow/jobs
     healthcheck:
       test: ["CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1"]
       interval: 30s
@@ -242,7 +274,11 @@ services:
       - lakehouse_net
 
   airflow-scheduler:
-    image: ${AIRFLOW_IMAGE}
+    build:
+      context: ./infrastructure/airflow
+      args:
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
+    image: lakehouse-airflow:2.9.3
     container_name: airflow-scheduler
     restart: unless-stopped
     depends_on:
@@ -252,10 +288,11 @@ services:
     user: "${AIRFLOW_UID}:0"
     command: scheduler
     volumes:
-      - ./infrastructure/airflow/dags:/opt/airflow/dags
+      - ./tests/dags:/opt/airflow/dags
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
+      - ./tests/jobs:/opt/airflow/jobs
     networks:
       - lakehouse_net
 
@@ -263,7 +300,11 @@ services:
   # Apache Superset — BI / dashboard trên dữ liệu lakehouse (qua Trino)
   # ======================================================================
   superset-init:
-    image: ${SUPERSET_IMAGE}
+    build:
+      context: ./infrastructure/superset
+      args:
+        SUPERSET_IMAGE: ${SUPERSET_IMAGE}
+    image: lakehouse-superset:3.1.0
     container_name: superset-init
     depends_on:
       postgres:
@@ -296,7 +337,11 @@ services:
       - lakehouse_net
 
   superset:
-    image: ${SUPERSET_IMAGE}
+    build:
+      context: ./infrastructure/superset
+      args:
+        SUPERSET_IMAGE: ${SUPERSET_IMAGE}
+    image: lakehouse-superset:3.1.0
     container_name: superset
     restart: unless-stopped
     depends_on:

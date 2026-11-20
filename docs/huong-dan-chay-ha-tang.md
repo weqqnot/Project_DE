@@ -30,7 +30,10 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 | `infrastructure/trino/etc/catalog/postgresql.properties` | `trino` | Catalog Postgres — cho phép Trino query thẳng DB `postgres`. |
 | `infrastructure/trino/etc/catalog/oracle.properties` | `trino` | Catalog Oracle — cho phép Trino query thẳng Oracle XE. |
 | `infrastructure/spark/conf/spark-defaults.conf` | `spark-master`, `spark-worker` | Khai báo package Iceberg/S3 và thông tin catalog cho Spark. |
+| `infrastructure/spark/Dockerfile` | `spark-master`, `spark-worker` | Build thêm Python 3.12 (từ source) vào image `apache/spark:3.5.5` — khớp version với driver Airflow, tránh lỗi `PYTHON_VERSION_MISMATCH`. |
+| `infrastructure/airflow/Dockerfile` | `airflow-init`, `airflow-webserver`, `airflow-scheduler` | Build thêm JDK 17 + pin version `pyspark`/`apache-airflow-providers-apache-spark` vào image `apache/airflow:2.9.3`, cần để `spark-submit` chạy được từ container Airflow. |
 | `infrastructure/superset/superset_config.py` | `superset-init`, `superset` | File config Superset, trỏ qua biến `SUPERSET_CONFIG_PATH`. |
+| `infrastructure/superset/Dockerfile` | `superset-init`, `superset` | Build thêm driver `trino`/`sqlalchemy-trino` vào image `apache/superset:3.1.0` (image gốc không có sẵn). |
 
 > Lưu ý: các file catalog của Trino và `spark-defaults.conf` có **hardcode sẵn** user/password (hiện khớp với `minioadmin`/`postgres`/`lakehouse` + password tương ứng trong `.env`). Nếu bạn đổi user/password trong `.env`, phải sửa thủ công lại đúng các file này (các file properties này không tự đọc `.env`).
 
@@ -41,7 +44,9 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 
 > Lưu ý về MinIO: image `minio/minio`/`minio/mc` chính thức trên Docker Hub đã bị MinIO Inc. khoá pull công khai (giữa 2025). Service `minio` trong `docker-compose.yml` hiện dùng `bitnamilegacy/minio` — image này **tự tạo bucket `warehouse` lúc khởi động** (qua biến `MINIO_DEFAULT_BUCKETS`) nên không còn service `mc` riêng như thiết kế ban đầu. Image này cũng mặc định **tắt web console** (`MINIO_BROWSER=off`) nên đã set thêm `MINIO_BROWSER: "on"` trong `docker-compose.yml` để console port 9001 hoạt động.
 
-> Lưu ý về Spark: cùng lý do trên, `bitnami/spark:3.5` (tag cụ thể) cũng bị khoá — đã đổi `SPARK_IMAGE` sang `bitnamilegacy/spark:3.5.5-debian-12-r6`.
+> Lưu ý về Spark: ban đầu cũng dùng `bitnamilegacy/spark:3.5.5-debian-12-r6` cùng lý do trên, nhưng đã đổi sang image **chính thức** `apache/spark:3.5.5` (Apache Software Foundation publish, không bị giới hạn pull) — build thêm qua `infrastructure/spark/Dockerfile` thành `lakehouse-spark:3.5.5` để cài Python 3.12 (image gốc chỉ có Python 3.8, trong khi driver Spark chạy từ container Airflow dùng Python 3.12 — PySpark bắt buộc khớp minor version, nếu không sẽ lỗi `PYTHON_VERSION_MISMATCH`). Chi tiết xem [docker-compose-guide.md mục 2.5](docker-compose-guide.md#25-spark-master--spark-worker).
+
+> Lưu ý về Superset: image gốc `apache/superset:3.1.0` không có driver kết nối Trino — đã build thêm qua `infrastructure/superset/Dockerfile` (cài `trino` + `sqlalchemy-trino`) thành `lakehouse-superset:3.1.0`. Nếu tạo database connection Trino trong Superset UI mà báo lỗi `Could not load database driver: TrinoEngineSpec`, kiểm tra lại service `superset`/`superset-init` có đang chạy đúng image `lakehouse-superset:3.1.0` không (`docker compose ps`).
 
 ## 3. Các bước chạy hạ tầng
 
@@ -154,6 +159,9 @@ docker compose down -v
 | `airflow-init`/`superset-init` lỗi `could not translate host name "...@postgres"` | `AIRFLOW_DB_PASSWORD`/`SUPERSET_DB_PASSWORD` chứa ký tự URL-reserved (`@`...) làm vỡ connection string | Với Airflow: đã tự xử lý qua `render_db_conn.py`, kiểm tra lại script này còn nguyên vẹn. Với Superset: đổi `SUPERSET_DB_PASSWORD` sang không chứa ký tự đặc biệt, rồi `docker compose down -v` + `up -d` lại (phải xoá volume vì role Postgres cũ đã tạo với password cũ) |
 | `superset-init` lỗi `relation "tables" does not exist` dù đã đổi password | Database `superset` còn ở trạng thái dở từ lần chạy lỗi trước (alembic đánh dấu đã migrate nhưng bảng chưa tạo đủ) | `docker compose down -v` để xoá sạch volume Postgres rồi `up -d` lại từ đầu |
 | MinIO console (`:9001`) trả "Empty reply from server" | Image Bitnami mặc định `MINIO_BROWSER=off` | Đã set `MINIO_BROWSER: "on"` trong `docker-compose.yml`, kiểm tra biến này còn tồn tại trong service `minio` |
+| Job Spark fail với `pyspark.errors.exceptions.base.PySparkRuntimeError: [PYTHON_VERSION_MISMATCH]` | Python của driver (container Airflow) và executor (`spark-worker`) lệch minor version | Đảm bảo `spark-worker`/`spark-master` đang chạy image `lakehouse-spark:3.5.5` (có Python 3.12, build từ `infrastructure/spark/Dockerfile`) **và** job/DAG có set `spark.pyspark.python=/usr/local/bin/python3.12` trong `conf` — chỉ build Python vào image không đủ, phải khai báo đúng conf key này (không phải `spark.executorEnv.PYSPARK_PYTHON`, key đó không có tác dụng) |
+| Superset báo `Could not load database driver: TrinoEngineSpec` khi tạo kết nối Trino | Service `superset`/`superset-init` đang chạy image gốc `apache/superset` thay vì `lakehouse-superset:3.1.0` | `docker compose build superset-init superset && docker compose up -d --force-recreate superset-init superset` |
+| Sửa `Dockerfile` (`spark`/`airflow`/`superset`) nhưng `docker compose up -d` không áp dụng thay đổi | Compose chỉ tự build khi image chưa tồn tại, không tự rebuild khi Dockerfile đổi nhưng tag image giữ nguyên | Chạy `docker compose build <tên-service>` rồi `docker compose up -d --force-recreate <tên-service>` |
 
 ## 7. Chạy riêng một phần (không cần bật toàn bộ)
 
