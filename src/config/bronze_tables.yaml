@@ -1,0 +1,38 @@
+# Cấu hình nạp dữ liệu từ Oracle -> Iceberg tầng Bronze (dùng bởi oracle_ingestor.py)
+
+defaults:
+  schema: lakehouse            # Tên schema nguồn trên Oracle (dùng ghi vào audit log)
+  namespace: bronze            # Namespace đích trên Iceberg (lakehouse.bronze.*)
+  fetch_size: 10000            # Số dòng JDBC kéo về mỗi lượt từ Oracle
+  num_partitions: 1            # Số luồng đọc JDBC song song mặc định (1 = đọc đơn luồng)
+  load_mode: incremental       # Lần đầu tự overwrite toàn bảng; các lần sau chỉ đọc phần mới
+  watermark_column: updated_at # Cột mốc thời gian dùng cho nạp tăng dần
+
+tables:
+  - name: customers
+    source_table: CUSTOMERS
+    primary_keys: [customer_key]
+    int_columns: [customer_key]
+    num_partitions: 4
+    partition_column: updated_at
+    enabled: true
+
+  - name: sales
+    source_table: SALES
+    primary_keys: [order_number, line_item]
+    int_columns: [line_item, customer_key, store_key, product_key, quantity]
+    num_partitions: 8
+    partition_column: updated_at
+    enabled: true
+
+  - name: stores
+    source_table: STORES
+    primary_keys: [store_key]
+    int_columns: [store_key]
+    enabled: true
+
+  - name: products
+    source_table: PRODUCTS
+    primary_keys: [product_key]
+    int_columns: [product_key, subcategory_key, category_key]
+    enabled: true

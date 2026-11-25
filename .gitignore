@@ -5,6 +5,9 @@
 infrastructure/airflow/logs/*
 !infrastructure/airflow/logs/.gitkeep
 
+
+src/data/
+
 # Python cache
 __pycache__/
 *.pyc
@@ -14,3 +17,6 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+.db_design_oracle.ipynb
+.claude

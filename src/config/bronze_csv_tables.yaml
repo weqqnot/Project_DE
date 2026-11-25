@@ -1,0 +1,26 @@
+defaults:
+  schema: lakehouse
+  namespace: bronze
+  header: true
+  delimiter: ","
+
+tables:
+  - name: branches
+    source_folder: branches
+    enabled: false
+
+  - name: customers_csv
+    source_folder: customers
+    enabled: true
+
+  - name: sales_csv
+    source_folder: sales
+    enabled: true
+
+  - name: stores_csv
+    source_folder: stores
+    enabled: true
+
+  - name: products_csv
+    source_folder: products
+    enabled: true
