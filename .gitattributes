@@ -13,6 +13,7 @@
 Dockerfile text eol=lf
 *.log text eol=lf
 *.ipynb text eol=lf
+*.csv text eol=lf
 
 *.xlsx binary
 *.xls binary
