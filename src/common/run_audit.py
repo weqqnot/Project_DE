@@ -2,6 +2,8 @@
 
 - Grain: 1 dòng = 1 bảng đích trong 1 lần thử (`try_number`) của 1 task Airflow.
 - Khóa logic: `(batch_id, task_id, try_number, target_table)`.
+- 2 mã batch: `batch_id` = UUIDv4 sinh mỗi lần chạy job (khớp cột `_batch_id` ở Bronze),
+  `batch_code` = tên mã lô, thường là Airflow `run_id` (khớp cột `_batch_code` ở Bronze).
 - Ghi APPEND (không MERGE) để giữ lịch sử các lần retry/Clear; mỗi task chỉ commit
   1 lần trong `flush()` nhằm tránh sinh nhiều snapshot/file nhỏ.
 
@@ -14,6 +16,7 @@ Cách dùng:
 """
 
 import argparse
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -39,7 +42,8 @@ STATUS_FAILED = "FAILED"
 # DDL tạo bảng audit trên Iceberg nếu chưa tồn tại
 RUN_LOG_DDL = f"""
 CREATE TABLE IF NOT EXISTS {RUN_LOG_TABLE} (
-    batch_id          STRING    COMMENT 'run_id cua Airflow, trung voi cot _batch_id trong bang du lieu',
+    batch_id          STRING    COMMENT 'UUIDv4 sinh moi lan chay job, trung voi cot _batch_id trong bang du lieu',
+    batch_code        STRING    COMMENT 'Ten ma lo (Airflow run_id), trung voi cot _batch_code trong bang du lieu',
     dag_id            STRING    COMMENT 'DAG goi job; NULL neu chay tay bang spark-submit',
     task_id           STRING    COMMENT 'Task Airflow goi job',
     try_number        INT       COMMENT 'Lan thu cua task (1 = lan dau, tang khi retry/Clear)',
@@ -48,7 +52,7 @@ CREATE TABLE IF NOT EXISTS {RUN_LOG_TABLE} (
     source_system     STRING    COMMENT 'oracle | csv | iceberg',
     source_object     STRING    COMMENT 'Bang/folder nguon',
     target_table      STRING    COMMENT 'Bang Iceberg dich, vd lakehouse.bronze.sales',
-    load_mode         STRING    COMMENT 'full | incremental',
+    load_mode         STRING    COMMENT 'full | incremental | merge',
     watermark_from    STRING    COMMENT 'Moc truoc khi nap (dang chuoi)',
     watermark_to      STRING    COMMENT 'Moc lon nhat sau khi nap (dang chuoi)',
     source_file_count INT       COMMENT 'So file da doc (chi nguon file)',
@@ -68,6 +72,7 @@ TBLPROPERTIES ('format-version'='2')
 RUN_LOG_SCHEMA = StructType(
     [
         StructField("batch_id", StringType()),
+        StructField("batch_code", StringType()),
         StructField("dag_id", StringType()),
         StructField("task_id", StringType()),
         StructField("try_number", IntegerType()),
@@ -102,8 +107,22 @@ def _as_text(value) -> str | None:
     return None if value is None else str(value)
 
 
+def _add_missing_columns(spark: SparkSession) -> None:
+    """Bổ sung cột mới (vd batch_code) cho bảng audit tạo từ phiên bản cũ.
+
+    Iceberg ADD COLUMN chỉ đổi metadata, dòng cũ nhận NULL; append của Spark V2 khớp cột
+    theo tên nên cột mới nằm cuối bảng vẫn ghi đúng.
+    """
+    existing = set(spark.table(RUN_LOG_TABLE).columns)
+    for field in RUN_LOG_SCHEMA.fields:
+        if field.name not in existing:
+            spark.sql(f"ALTER TABLE {RUN_LOG_TABLE} ADD COLUMN {field.name} {field.dataType.simpleString()}")
+            logger.info(f"Đã thêm cột {field.name} vào {RUN_LOG_TABLE}")
+
+
 def add_run_context_args(parser: argparse.ArgumentParser) -> None:
     """Thêm các tham số ngữ cảnh Airflow truyền vào job (xem DAG bronze_ingestion)."""
+    parser.add_argument("--batch-code", default=None, help="Tên mã lô, vd Airflow run_id; mặc định <job>_<thời điểm>")
     parser.add_argument("--dag-id", default=None)
     parser.add_argument("--task-id", default=None)
     parser.add_argument("--try-number", type=int, default=1)
@@ -111,9 +130,10 @@ def add_run_context_args(parser: argparse.ArgumentParser) -> None:
 
 @dataclass
 class RunContext:
-    """Thông tin ngữ cảnh của một lần chạy job (batch_id, tên job, metadata Airflow)."""
+    """Thông tin ngữ cảnh của một lần chạy job (2 mã batch, tên job, metadata Airflow)."""
 
     batch_id: str
+    batch_code: str
     job_name: str
     dag_id: str | None = None
     task_id: str | None = None
@@ -121,9 +141,11 @@ class RunContext:
 
     @classmethod
     def from_args(cls, args: argparse.Namespace, job_name: str) -> "RunContext":
-        """Khởi tạo RunContext từ tham số dòng lệnh đã parse."""
+        """Khởi tạo RunContext từ tham số dòng lệnh; batch_id là UUIDv4 sinh mới cho mỗi lần chạy."""
+        batch_code = args.batch_code or f"{job_name}_{datetime.now():%Y%m%d%H%M%S}"
         return cls(
-            batch_id=args.batch_id,
+            batch_id=str(uuid.uuid4()),
+            batch_code=batch_code,
             job_name=job_name,
             dag_id=args.dag_id,
             task_id=args.task_id,
@@ -180,6 +202,7 @@ class TableRunRecord:
         duration = (self.ended_at - self.started_at).total_seconds()
         return (
             ctx.batch_id,
+            ctx.batch_code,
             ctx.dag_id,
             ctx.task_id,
             ctx.try_number,
@@ -236,6 +259,7 @@ class RunAuditLogger:
         try:
             spark.sql(f"CREATE NAMESPACE IF NOT EXISTS lakehouse.{AUDIT_NAMESPACE}")
             spark.sql(RUN_LOG_DDL)
+            _add_missing_columns(spark)
             app_id = spark.sparkContext.applicationId
             rows = [record.to_row(self.ctx, app_id) for record in self.records]
             spark.createDataFrame(rows, schema=RUN_LOG_SCHEMA).writeTo(RUN_LOG_TABLE).append()

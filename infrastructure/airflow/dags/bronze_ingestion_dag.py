@@ -3,10 +3,8 @@ from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
 
-# Tham so job dung de ghi vet chay vao lakehouse.audit.etl_run_log (src/common/run_audit.py).
-# try_number tang moi lan retry/Clear task nen moi lan thu la 1 nhom dong rieng.
 RUN_CONTEXT_ARGS = [
-    "--batch-id", "{{ run_id }}",
+    "--batch-code", "{{ run_id }}",
     "--dag-id", "{{ dag.dag_id }}",
     "--task-id", "{{ task.task_id }}",
     "--try-number", "{{ ti.try_number }}",
@@ -18,6 +16,7 @@ with DAG(
     schedule="@daily",
     catchup=False,
     tags=["bronze", "ingestion"],
+    max_active_runs=1,
     default_args={
         "retries": 1,
         "retry_delay": timedelta(minutes=5),
