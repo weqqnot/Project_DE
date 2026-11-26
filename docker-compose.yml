@@ -147,7 +147,7 @@ services:
       - "${SPARK_MASTER_UI_PORT}:8080"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
-      - ./src/data:/opt/airflow/src/data:ro 
+      - ./data:/opt/airflow/data:ro 
     networks:
       - lakehouse_net
 
@@ -175,7 +175,7 @@ services:
       - "${SPARK_WORKER_UI_PORT}:8081"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
-      - ./src/data:/opt/airflow/src/data:ro 
+      - ./data:/opt/airflow/data:ro
     networks:
       - lakehouse_net
 
@@ -311,6 +311,7 @@ services:
       - ./tests/jobs:/opt/airflow/jobs
       - ./src:/opt/airflow/src
       - ./infrastructure/spark/conf:/opt/spark/conf
+      - ./data:/opt/airflow/data:ro
 
     networks:
       - lakehouse_net

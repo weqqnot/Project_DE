@@ -1,4 +1,5 @@
 # Cấu hình nạp dữ liệu từ Oracle -> Iceberg tầng Bronze (dùng bởi oracle_ingestor.py)
+# Kiểu dữ liệu từng cột khai báo chung trong bronze_schemas.yaml (trỏ qua `entity`).
 
 defaults:
   schema: lakehouse            # Tên schema nguồn trên Oracle (dùng ghi vào audit log)
@@ -9,30 +10,30 @@ defaults:
   watermark_column: updated_at # Cột mốc thời gian dùng cho nạp tăng dần
 
 tables:
-  - name: customers
+  - name: customers_db
+    entity: customers
     source_table: CUSTOMERS
     primary_keys: [customer_key]
-    int_columns: [customer_key]
     num_partitions: 4
     partition_column: updated_at
     enabled: true
 
-  - name: sales
+  - name: sales_db
+    entity: sales
     source_table: SALES
     primary_keys: [order_number, line_item]
-    int_columns: [line_item, customer_key, store_key, product_key, quantity]
     num_partitions: 8
     partition_column: updated_at
     enabled: true
 
-  - name: stores
+  - name: stores_db
+    entity: stores
     source_table: STORES
     primary_keys: [store_key]
-    int_columns: [store_key]
     enabled: true
 
-  - name: products
+  - name: products_db
+    entity: products
     source_table: PRODUCTS
     primary_keys: [product_key]
-    int_columns: [product_key, subcategory_key, category_key]
     enabled: true

@@ -1,26 +1,32 @@
+# Cấu hình nạp file CSV -> Iceberg tầng Bronze (dùng bởi csv_ingestor.py)
+# Kiểu dữ liệu từng cột khai báo chung trong bronze_schemas.yaml (trỏ qua `entity`).
+
 defaults:
   schema: lakehouse
   namespace: bronze
   header: true
   delimiter: ","
+  encoding: UTF-8
+  column_defaults:             # Giá trị gán cho cột có trong schema Bronze nhưng file CSV không có
+    is_deleted: false
 
 tables:
-  - name: branches
-    source_folder: branches
-    enabled: false
-
   - name: customers_csv
+    entity: customers
     source_folder: customers
     enabled: true
 
   - name: sales_csv
+    entity: sales
     source_folder: sales
     enabled: true
 
   - name: stores_csv
+    entity: stores
     source_folder: stores
     enabled: true
 
   - name: products_csv
+    entity: products
     source_folder: products
     enabled: true

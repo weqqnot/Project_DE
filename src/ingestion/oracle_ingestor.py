@@ -1,4 +1,7 @@
-"""Job ingest dữ liệu từ Oracle sang Iceberg tầng Bronze, điều khiển bởi src/config/bronze_tables.yaml."""
+"""Job ingest dữ liệu từ Oracle sang Iceberg tầng Bronze (bảng *_db), điều khiển bởi src/config/bronze_tables.yaml.
+
+Kiểu dữ liệu và thứ tự cột theo src/config/bronze_schemas.yaml (dùng chung với csv_ingestor).
+"""
 
 import argparse
 import os
@@ -9,6 +12,8 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from common.bronze_schema import (add_bronze_metadata, cast_failure_aggs, conform_to_schema, extract_cast_failures,
+                                  load_bronze_schema)
 from common.config_loader import load_table_configs
 from common.iceberg_writer import latest_snapshot_id, write_bronze
 from common.logger import get_logger
@@ -18,6 +23,7 @@ from common.watermark import build_incremental_predicate, get_last_watermark
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "bronze_tables.yaml"
 JDBC_DRIVER = "oracle.jdbc.OracleDriver"
+SOURCE_SYSTEM = "oracle"
 # Ép định dạng ngày/giờ cho session Oracle JDBC để khớp với watermark.py (tránh lỗi ORA-01843)
 JDBC_SESSION_INIT = (
     "ALTER SESSION SET "
@@ -54,10 +60,8 @@ def read_bound(spark: SparkSession, jdbc_opts: dict[str, str], dbtable: str, col
     return row["lb"], row["ub"]
 
 
-def read_from_oracle(
-    spark: SparkSession, table_cfg: dict, jdbc_opts: dict[str, str], batch_id: str
-) -> tuple[DataFrame, object]:
-
+def read_from_oracle(spark: SparkSession, table_cfg: dict, jdbc_opts: dict[str, str]) -> tuple[DataFrame, object]:
+    """Đọc dữ liệu thô từ Oracle (chưa ép kiểu, chưa gắn metadata) kèm watermark trước khi nạp."""
     source_table = table_cfg["source_table"]
     load_mode = table_cfg.get("load_mode", "full")
 
@@ -80,12 +84,8 @@ def read_from_oracle(
         .option("fetchsize", table_cfg.get("fetch_size", 10000))
     )
 
-    # Ép các cột Oracle NUMBER(*,0) về int thay vì Spark đọc mặc định thành Decimal(38,0)
-    int_columns = table_cfg.get("int_columns")
-    if int_columns:
-        custom_schema = ", ".join(f"{col} int" for col in int_columns)
-        reader = reader.option("customSchema", custom_schema)
-
+    # Không dùng customSchema: NUMBER(*,0) -> Decimal, DATE -> Timestamp, NUMBER(1) -> Decimal
+    # sẽ được CAST về đúng kiểu thiết kế trong conform_to_schema (run_table).
     num_partitions = table_cfg.get("num_partitions", 1)
     partition_column = table_cfg.get("partition_column")
     if num_partitions > 1 and partition_column:
@@ -99,46 +99,35 @@ def read_from_oracle(
                 .option("upperBound", upper_bound)
             )
 
-    # Gắn các cột metadata phục vụ phân vùng theo ngày và truy vết batch
-    enriched = reader.load().withColumns(
-        {
-            "_ingested_at": F.current_timestamp(),
-            "_batch_id": F.lit(batch_id),
-            "_source_system": F.lit("oracle"),
-        }
-    )
-    return enriched, last_watermark
+    return reader.load(), last_watermark
 
 
-def run_table(
-    spark: SparkSession,
-    table_cfg: dict,
-    jdbc_opts: dict[str, str],
-    batch_id: str,
-    record: TableRunRecord,
-) -> None:
-    #Thực thi ingest cho 1 bảng: đọc Oracle, cập nhật watermark/số dòng, ghi Iceberg và lưu snapshot
+def run_table(spark: SparkSession, table_cfg: dict, jdbc_opts: dict[str, str], ctx: RunContext, record: TableRunRecord) -> None:
+    """Ingest 1 bảng: đọc Oracle, đếm dòng/watermark/lỗi ép kiểu, chuẩn hóa schema, ghi Iceberg, lưu snapshot."""
     name = table_cfg["name"]
     namespace = table_cfg["namespace"]
     load_mode = table_cfg.get("load_mode", "full")
+    schema = load_bronze_schema(table_cfg["entity"])
     started = time.time()
     logger.info(f"[{name}] Bat dau ingest (mode={load_mode})")
 
-    df, last_watermark = read_from_oracle(spark, table_cfg, jdbc_opts, batch_id)
+    raw, last_watermark = read_from_oracle(spark, table_cfg, jdbc_opts)
     # Cache để tránh đọc lại từ Oracle nhiều lần khi đếm/lấy watermark và ghi Iceberg
-    df = df.cache()
+    raw = raw.cache()
     try:
+        # Gộp số dòng, watermark mới nhất và số giá trị bị NULL do ép kiểu trong 1 lần quét
+        aggs = [F.count("*").alias("cnt"), *cast_failure_aggs(raw, schema)]
         if load_mode == "incremental":
-            # Tính gộp số dòng và watermark mới nhất trong 1 lần quét
-            stats = df.agg(
-                F.count("*").alias("cnt"),
-                F.max(table_cfg["watermark_column"]).alias("wm"),
-            ).first()
-            row_count = stats["cnt"]
+            aggs.append(F.max(table_cfg["watermark_column"]).alias("wm"))
+        stats = raw.agg(*aggs).first()
+        row_count = stats["cnt"]
+        if load_mode == "incremental":
             record.set_watermarks(last_watermark, stats["wm"] if row_count > 0 else last_watermark)
-        else:
-            row_count = df.count()
         record.rows_read = row_count
+
+        cast_failures = extract_cast_failures(stats)
+        if cast_failures:
+            logger.warning(f"[{name}] Giá trị bị NULL do ép kiểu sai: {cast_failures}")
 
         # Bảng đã có dữ liệu trước đó mà không phát sinh dòng mới -> bỏ qua ghi để tránh tạo snapshot rỗng
         is_first_load = last_watermark is None
@@ -149,10 +138,11 @@ def run_table(
 
         # Ghi đè nếu chạy mode full hoặc lần nạp đầu tiên; các lần nạp incremental sau chỉ append
         overwrite = load_mode == "full" or is_first_load
-        target = write_bronze(spark, df, namespace, name, overwrite=overwrite)
+        bronze_df = add_bronze_metadata(conform_to_schema(raw, schema), ctx.batch_id, ctx.batch_code, SOURCE_SYSTEM)
+        target = write_bronze(spark, bronze_df, namespace, name, overwrite=overwrite)
     finally:
         # Giải phóng cache kể cả khi skip hoặc gặp lỗi ghi
-        df.unpersist()
+        raw.unpersist()
 
     record.rows_written = row_count
     record.snapshot_id = latest_snapshot_id(spark, target)
@@ -165,18 +155,19 @@ def parse_args() -> argparse.Namespace:
     #Parse tham số dòng lệnh
     parser = argparse.ArgumentParser(description="Ingest Oracle -> Iceberg bronze")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH))
-    parser.add_argument("--batch-id", default=time.strftime("%Y%m%d%H%M%S"))
-    add_run_context_args(parser)
+    add_run_context_args(parser)  # --batch-code, --dag-id, --task-id, --try-number
     return parser.parse_args()
 
 
 def main() -> None:
     #Điểm vào chính: đọc cấu hình, ingest từng bảng, ghi audit log và báo lỗi nếu có bảng thất bại.
     args = parse_args()
+    ctx = RunContext.from_args(args, job_name="oracle_ingestor")
 
     global logger
-    logger = get_logger("oracle_ingestor", batch_id=args.batch_id)
-    run_log = RunAuditLogger(RunContext.from_args(args, job_name="oracle_ingestor"))
+    logger = get_logger("oracle_ingestor", batch_id=ctx.batch_code)
+    logger.info(f"batch_id={ctx.batch_id} batch_code={ctx.batch_code}")
+    run_log = RunAuditLogger(ctx)
 
     table_configs = load_table_configs(args.config)
     if not table_configs:
@@ -192,11 +183,11 @@ def main() -> None:
             try:
                 with run_log.track(
                     target_table=f"lakehouse.{table_cfg['namespace']}.{table_cfg['name']}",
-                    source_system="oracle",
+                    source_system=SOURCE_SYSTEM,
                     source_object=f"{table_cfg.get('schema', '').upper()}.{table_cfg['source_table']}",
                     load_mode=table_cfg.get("load_mode", "full"),
                 ) as record:
-                    run_table(spark, table_cfg, jdbc_opts, args.batch_id, record)
+                    run_table(spark, table_cfg, jdbc_opts, ctx, record)
             except Exception:
                 # Lỗi 1 bảng vẫn ghi nhận và tiếp tục chạy các bảng còn lại
                 logger.exception(f"[{table_cfg['name']}] Ingest loi")

@@ -1,0 +1,57 @@
+# Schema chuẩn của các cột dữ liệu tầng Bronze, dùng chung cho cả nguồn Oracle (*_db) và CSV (*_csv).
+# Đồng bộ với các sheet customers_bronze / stores_bronze / products_bronze / sales_bronze
+# trong oracle_lakehouse_table_structures.xlsx.
+#
+# - Thứ tự khai báo = thứ tự cột trong bảng Iceberg (các cột metadata _* luôn nằm cuối,
+#   do common/bronze_schema.py gắn thêm).
+# - Kiểu viết theo cú pháp Spark SQL; ingestor ép kiểu bằng CAST sau khi đọc nguồn.
+# - Cột nguồn không khai báo ở đây vẫn được giữ lại (đặt sau các cột đã khai báo) và log cảnh báo.
+
+customers:
+  customer_key: int
+  gender: string
+  name: string
+  city: string
+  state_code: string
+  state: string
+  zip_code: string
+  country: string
+  continent: string
+  birthday: date
+  is_deleted: boolean
+  updated_at: timestamp
+
+stores:
+  store_key: int
+  country: string
+  state: string
+  square_meters: decimal(10,2)
+  open_date: date
+  is_deleted: boolean
+  updated_at: timestamp
+
+products:
+  product_key: int
+  product_name: string
+  brand: string
+  color: string
+  unit_cost_usd: decimal(18,2)
+  unit_price_usd: decimal(18,2)
+  subcategory_key: int
+  subcategory: string
+  category_key: int
+  category: string
+  is_deleted: boolean
+  updated_at: timestamp
+
+sales:
+  order_number: string
+  line_item: int
+  order_date: date
+  delivery_date: date
+  customer_key: int
+  store_key: int
+  product_key: int
+  quantity: int
+  is_deleted: boolean
+  updated_at: timestamp

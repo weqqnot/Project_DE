@@ -6,7 +6,7 @@ infrastructure/airflow/logs/*
 !infrastructure/airflow/logs/.gitkeep
 
 
-src/data/
+data/*
 
 # Python cache
 __pycache__/
