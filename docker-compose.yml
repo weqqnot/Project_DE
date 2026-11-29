@@ -147,6 +147,7 @@ services:
       - "${SPARK_MASTER_UI_PORT}:8080"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
+      - ./data:/opt/airflow/data:ro 
     networks:
       - lakehouse_net
 
@@ -174,6 +175,7 @@ services:
       - "${SPARK_WORKER_UI_PORT}:8081"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
+      - ./data:/opt/airflow/data:ro
     networks:
       - lakehouse_net
 
@@ -219,6 +221,11 @@ services:
       AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
       AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
       AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
+      PYTHONPATH: /opt/airflow/src
+      SPARK_CONF_DIR: /opt/spark/conf
+      ORACLE_APP_USER: ${ORACLE_APP_USER}
+      ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
+
     user: "${AIRFLOW_UID}:0"
     entrypoint: /bin/bash
     command:
@@ -234,11 +241,15 @@ services:
           --role Admin \
           --email "${AIRFLOW_ADMIN_EMAIL}" || true
     volumes:
-      - ./tests/dags:/opt/airflow/dags
+      - ./infrastructure/airflow/dags:/opt/airflow/dags
+      - ./tests/dags:/opt/airflow/dags/connectivity_tests
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
       - ./tests/jobs:/opt/airflow/jobs
+      - ./src:/opt/airflow/src
+      - ./infrastructure/spark/conf:/opt/spark/conf
+
     networks:
       - lakehouse_net
 
@@ -259,11 +270,15 @@ services:
     ports:
       - "${AIRFLOW_WEBSERVER_PORT}:8080"
     volumes:
-      - ./tests/dags:/opt/airflow/dags
+      - ./infrastructure/airflow/dags:/opt/airflow/dags
+      - ./tests/dags:/opt/airflow/dags/connectivity_tests
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
       - ./tests/jobs:/opt/airflow/jobs
+      - ./src:/opt/airflow/src
+      - ./infrastructure/spark/conf:/opt/spark/conf
+
     healthcheck:
       test: ["CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1"]
       interval: 30s
@@ -288,11 +303,16 @@ services:
     user: "${AIRFLOW_UID}:0"
     command: scheduler
     volumes:
-      - ./tests/dags:/opt/airflow/dags
+      - ./infrastructure/airflow/dags:/opt/airflow/dags
+      - ./tests/dags:/opt/airflow/dags/connectivity_tests
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
       - ./tests/jobs:/opt/airflow/jobs
+      - ./src:/opt/airflow/src
+      - ./infrastructure/spark/conf:/opt/spark/conf
+      - ./data:/opt/airflow/data:ro
+
     networks:
       - lakehouse_net
 
