@@ -26,7 +26,7 @@ services:
       - oracle_data:/opt/oracle/oradata
       - ./infrastructure/oracle/init:/container-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD", "healthcheck.sh"]
+      test: [ "CMD", "healthcheck.sh" ]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -53,7 +53,7 @@ services:
     volumes:
       - minio_data:/bitnami/minio/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: [ "CMD", "mc", "ready", "local" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -86,7 +86,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER}" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -110,10 +110,15 @@ services:
       CATALOG_URI: jdbc:postgresql://postgres:5432/${ICEBERG_CATALOG_DB}
       CATALOG_JDBC_USER: ${ICEBERG_CATALOG_DB_USER}
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
+      # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
       CATALOG_WAREHOUSE: ${ICEBERG_WAREHOUSE}
+      # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      # Địa chỉ gọi sang dịch vụ MinIO qua mạng Docker nội bộ
       CATALOG_S3_ENDPOINT: http://minio:9000
+      # Bắt buộc bật path-style access cho các Object Storage tương thích S3 như MinIO
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      # Thông tin chứng thực khớp với tài khoản MinIO
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
       AWS_REGION: us-east-1
@@ -147,7 +152,7 @@ services:
       - "${SPARK_MASTER_UI_PORT}:8080"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
-      - ./data:/opt/airflow/data:ro 
+      - ./data:/opt/airflow/data:ro
     networks:
       - lakehouse_net
 
@@ -280,7 +285,7 @@ services:
       - ./infrastructure/spark/conf:/opt/spark/conf
 
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1"]
+      test: [ "CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1" ]
       interval: 30s
       timeout: 10s
       retries: 5
