@@ -1,7 +1,12 @@
 from datetime import datetime, timedelta
 
 from airflow import DAG
+from airflow.datasets import Dataset
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+
+# Dataset báo cho DAG silver_transformation biết Bronze đã nạp xong
+BRONZE_ORACLE = Dataset("lakehouse://bronze/oracle")
+BRONZE_CSV = Dataset("lakehouse://bronze/csv")
 
 RUN_CONTEXT_ARGS = [
     "--batch-code", "{{ run_id }}",
@@ -28,6 +33,7 @@ with DAG(
         conn_id="spark_default",
         deploy_mode="client",
         application_args=RUN_CONTEXT_ARGS,
+        outlets=[BRONZE_ORACLE],
     )
 
     submit_csv_bronze = SparkSubmitOperator(
@@ -36,4 +42,5 @@ with DAG(
         conn_id="spark_default",
         deploy_mode="client",
         application_args=RUN_CONTEXT_ARGS,
+        outlets=[BRONZE_CSV],
     )

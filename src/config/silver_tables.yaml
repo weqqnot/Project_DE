@@ -55,6 +55,7 @@ tables:
         source_system: csv 
     primary_key: sales_line_id
     natural_keys: [order_number, line_item]
+    partition_by: months(order_date)
     quarantine_table: sales_rejects
     depends_on: [customers, stores, products]
     enabled: true
