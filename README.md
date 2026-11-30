@@ -17,9 +17,8 @@ cp .env.example .env
 
 Mở file `.env` vừa tạo, đổi toàn bộ giá trị `changeme` thành password của bạn (mỗi service một password khác nhau).
 
-> Nếu bạn đổi `MINIO_ROOT_PASSWORD`, `POSTGRES_PASSWORD` hoặc `ORACLE_APP_USER_PASSWORD`, phải sửa thêm các file sau cho khớp (các file này không tự đọc `.env`):
+> Nếu bạn đổi `MINIO_ROOT_PASSWORD` hoặc `ORACLE_APP_USER_PASSWORD`, phải sửa thêm các file sau cho khớp (các file này không tự đọc `.env`):
 > - `infrastructure/trino/etc/catalog/iceberg.properties`
-> - `infrastructure/trino/etc/catalog/postgresql.properties`
 > - `infrastructure/trino/etc/catalog/oracle.properties`
 > - `infrastructure/spark/conf/spark-defaults.conf`
 

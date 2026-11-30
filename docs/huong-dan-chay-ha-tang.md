@@ -27,7 +27,6 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 | `infrastructure/trino/etc/jvm.config` | `trino` | Cấu hình JVM cho Trino. |
 | `infrastructure/trino/etc/config.properties` | `trino` | Cấu hình coordinator/port của Trino. |
 | `infrastructure/trino/etc/catalog/iceberg.properties` | `trino` | Catalog Iceberg — nối tới `iceberg-rest` + MinIO. |
-| `infrastructure/trino/etc/catalog/postgresql.properties` | `trino` | Catalog Postgres — cho phép Trino query thẳng DB `postgres`. |
 | `infrastructure/trino/etc/catalog/oracle.properties` | `trino` | Catalog Oracle — cho phép Trino query thẳng Oracle XE. |
 | `infrastructure/spark/conf/spark-defaults.conf` | `spark-master`, `spark-worker` | Khai báo package Iceberg/S3 và thông tin catalog cho Spark. |
 | `infrastructure/spark/Dockerfile` | `spark-master`, `spark-worker` | Build thêm Python 3.12 (từ source) vào image `apache/spark:3.5.5` — khớp version với driver Airflow, tránh lỗi `PYTHON_VERSION_MISMATCH`. |
@@ -35,7 +34,7 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 | `infrastructure/superset/superset_config.py` | `superset-init`, `superset` | File config Superset, mount vào `/app/pythonpath` nên được tự nạp. |
 | `infrastructure/superset/Dockerfile` | `superset-init`, `superset` | Build thêm driver `trino`/`sqlalchemy-trino` vào image `apache/superset:3.1.0` (image gốc không có sẵn). |
 
-> Lưu ý: các file catalog của Trino và `spark-defaults.conf` có **hardcode sẵn** user/password (hiện khớp với `minioadmin`/`postgres`/`lakehouse` + password tương ứng trong `.env`). Nếu bạn đổi user/password trong `.env`, phải sửa thủ công lại đúng các file này (các file properties này không tự đọc `.env`).
+> Lưu ý: các file catalog của Trino và `spark-defaults.conf` có **hardcode sẵn** user/password (hiện khớp với `minioadmin`/`lakehouse` + password tương ứng trong `.env`). Nếu bạn đổi user/password trong `.env`, phải sửa thủ công lại đúng các file này (các file properties này không tự đọc `.env`).
 
 > **Lưu ý quan trọng về password chứa ký tự đặc biệt**: `AIRFLOW_DB_PASSWORD` và `SUPERSET_DB_PASSWORD` bị nhúng vào một connection string dạng `user:password@host` ở bên trong Airflow/Superset. Nếu password chứa ký tự URL-reserved (`@ : / ? # ...`), connection string sẽ bị parse sai và service lỗi kết nối DB (lỗi thật đã gặp khi dùng password `aA@123456`):
 > - **Airflow**: đã xử lý bằng script `render_db_conn.py` tự URL-encode password — password `AIRFLOW_DB_PASSWORD` chứa `@` vẫn dùng được bình thường.

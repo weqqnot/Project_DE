@@ -17,7 +17,7 @@ from transform.tables.products import ProductsSilver
 from transform.tables.sales import SalesSilver
 from transform.tables.stores import StoresSilver
 
-from conftest import CATALOG
+from testkit import CATALOG
 
 TS = "2026-11-01T00:00:00"
 
