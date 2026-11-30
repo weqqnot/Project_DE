@@ -48,11 +48,11 @@ Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải image và th�
 ```powershell
 docker compose ps -a
 docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
-docker compose exec -T airflow-scheduler airflow pools get spark_jobs
+docker compose exec -T airflow-scheduler airflow pools get default_pool
 docker compose exec -T minio mc ls local
 ```
 
-Pool `spark_jobs` có một slot vì các DAG dùng chung một Spark worker. Khi worker hiển thị `ALIVE`, chạy `test_bronze_connectivity` để kiểm tra kết nối. Kết quả mong đợi trong các bảng `test_connectivity` là 2 dòng Bronze, 2 dòng Silver và 1 dòng Gold. Dữ liệu nguồn và lượt chạy nghiệp vụ được đối chiếu riêng. [Airflow Pools](https://airflow.apache.org/docs/apache-airflow/2.9.3/administration-and-deployment/pools.html)
+Các task Spark dùng `default_pool` của Airflow. Khi worker hiển thị `ALIVE`, chạy `test_bronze_connectivity` để kiểm tra kết nối. Kết quả mong đợi trong các bảng `test_connectivity` là 2 dòng Bronze, 2 dòng Silver và 1 dòng Gold. Dữ liệu nguồn và lượt chạy nghiệp vụ được đối chiếu riêng. [Airflow Pools](https://airflow.apache.org/docs/apache-airflow/2.9.3/administration-and-deployment/pools.html)
 
 Dùng `docker compose stop` khi cần dừng và giữ dữ liệu. `docker compose down -v` xóa volume của stack. [Hướng dẫn vận hành](docs/huong-dan-chay-ha-tang.md) · [Docker Compose · Tùy chọn volume](https://docs.docker.com/reference/cli/docker/compose/down/)
 

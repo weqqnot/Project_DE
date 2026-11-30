@@ -8,7 +8,7 @@ with DAG(
     schedule=None,
     catchup=False,
     # Các job kiểm tra dùng cùng cấu hình và hàng đợi Spark với job nghiệp vụ.
-    default_args={"pool": "spark_jobs", "conn_id": "spark_default", "deploy_mode": "client"},
+    default_args={"conn_id": "spark_default", "deploy_mode": "client"},
     tags=["test"],
 ) as dag:
     submit_test_job = SparkSubmitOperator(
