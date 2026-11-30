@@ -1,38 +1,8 @@
 """Test doc tang bronze, transform don gian, ghi sang tang silver tren Iceberg/MinIO."""
 
-from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-
-def build_spark() -> SparkSession:
-    return (
-        SparkSession.builder
-        .appName("test_silver_connectivity")
-        .config("spark.jars.packages",
-                "org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1,"
-                "org.apache.iceberg:iceberg-aws-bundle:1.6.1,"
-                "org.apache.hadoop:hadoop-aws:3.3.4,"
-                "com.amazonaws:aws-java-sdk-bundle:1.12.620,"
-                "com.oracle.database.jdbc:ojdbc11:23.4.0.24.05")
-        .config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
-        .config("spark.sql.catalog.lakehouse", "org.apache.iceberg.spark.SparkCatalog")
-        .config("spark.sql.catalog.lakehouse.catalog-impl", "org.apache.iceberg.rest.RESTCatalog")
-        .config("spark.sql.catalog.lakehouse.uri", "http://iceberg-rest:8181")
-        .config("spark.sql.catalog.lakehouse.warehouse", "s3://warehouse/")
-        .config("spark.sql.catalog.lakehouse.io-impl", "org.apache.iceberg.aws.s3.S3FileIO")
-        .config("spark.sql.catalog.lakehouse.s3.endpoint", "http://minio:9000")
-        .config("spark.sql.catalog.lakehouse.s3.path-style-access", "true")
-        .config("spark.sql.catalog.lakehouse.s3.region", "us-east-1")
-        .config("spark.sql.catalog.lakehouse.client.region", "us-east-1")
-        .config("spark.sql.catalog.lakehouse.s3.access-key-id", "minioadmin")
-        .config("spark.sql.catalog.lakehouse.s3.secret-access-key", "aA@123456")
-        .config("spark.hadoop.fs.s3a.endpoint", "http://minio:9000")
-        .config("spark.hadoop.fs.s3a.access.key", "minioadmin")
-        .config("spark.hadoop.fs.s3a.secret.key", "aA@123456")
-        .config("spark.hadoop.fs.s3a.path.style.access", "true")
-        .config("spark.hadoop.fs.s3a.endpoint.region", "us-east-1")
-        .getOrCreate()
-    )
+from common.spark_session import get_spark_session
 
 
 def test_read_bronze(spark):
@@ -56,7 +26,7 @@ def test_write_silver(spark, bronze_df):
 
 
 if __name__ == "__main__":
-    spark = build_spark()
+    spark = get_spark_session("test_silver_connectivity")
     try:
         bronze_df = test_read_bronze(spark)
         test_write_silver(spark, bronze_df)

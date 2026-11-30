@@ -23,6 +23,8 @@ with DAG(
     tags=["bronze", "ingestion"],
     max_active_runs=1,
     default_args={
+        # Oracle và CSV dùng cùng worker với Silver và Gold.
+        "pool": "spark_jobs",
         "retries": 1,
         "retry_delay": timedelta(minutes=5),
     },
