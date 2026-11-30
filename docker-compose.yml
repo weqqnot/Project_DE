@@ -238,8 +238,6 @@ services:
       - |
         set -e
         airflow db migrate
-        # Các DAG chia sẻ một Spark worker. Tạo một slot để các job chạy lần lượt.
-        airflow pools set spark_jobs 1 'Run one Spark job at a time on the lab worker'
         airflow users create \
           --username "${AIRFLOW_ADMIN_USER}" \
           --password "${AIRFLOW_ADMIN_PASSWORD}" \

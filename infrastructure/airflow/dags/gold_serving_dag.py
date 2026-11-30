@@ -49,7 +49,6 @@ with DAG(
             application=GOLD_RUNNER,
             conn_id="spark_default",
             deploy_mode="client",
-            pool="spark_jobs",
             application_args=["--tables", cfg["name"], *RUN_CONTEXT_ARGS],
         )
         for cfg in configs
