@@ -39,11 +39,13 @@ x-airflow-common: &airflow-common
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
     - ./infrastructure/airflow/dags:/opt/airflow/dags
-    - ./tests/dags:/opt/airflow/dags/connectivity_tests
     - ./infrastructure/airflow/logs:/opt/airflow/logs
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
     - ./tests/jobs:/opt/airflow/jobs
+    - ./tests/dataops_task1:/opt/airflow/dataops_task1
+    - ./tests/gold:/opt/airflow/gold
+    - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
     - ./infrastructure/spark/conf:/opt/spark/conf
     - ./data:/opt/airflow/data:ro
