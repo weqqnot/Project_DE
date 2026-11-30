@@ -17,9 +17,8 @@ cp .env.example .env
 
 Mở file `.env` vừa tạo, đổi toàn bộ giá trị `changeme` thành password của bạn (mỗi service một password khác nhau).
 
-> Nếu bạn đổi `MINIO_ROOT_PASSWORD`, `POSTGRES_PASSWORD` hoặc `ORACLE_APP_USER_PASSWORD`, phải sửa thêm các file sau cho khớp (các file này không tự đọc `.env`):
+> Nếu bạn đổi `MINIO_ROOT_PASSWORD` hoặc `ORACLE_APP_USER_PASSWORD`, phải sửa thêm các file sau cho khớp (các file này không tự đọc `.env`):
 > - `infrastructure/trino/etc/catalog/iceberg.properties`
-> - `infrastructure/trino/etc/catalog/postgresql.properties`
 > - `infrastructure/trino/etc/catalog/oracle.properties`
 > - `infrastructure/spark/conf/spark-defaults.conf`
 
@@ -49,7 +48,7 @@ Hướng dẫn chi tiết từng bước, cách xem log, cách dừng/xoá, và 
 | Airflow Webserver | http://localhost:8083 |
 | Superset | http://localhost:8088 |
 
-Port lấy theo giá trị mặc định trong `.env.example` — nếu bạn đổi port trong `.env`, dùng port mới tương ứng. Tài khoản đăng nhập từng service xem trong `.env` (các biến `*_ADMIN_USER` / `*_ADMIN_PASSWORD`, `*_ROOT_USER` / `*_ROOT_PASSWORD`).
+Port ghi thẳng trong `docker-compose.yml` (mục `ports`). Tài khoản đăng nhập từng service xem trong `.env` (các biến `*_ADMIN_USER` / `*_ADMIN_PASSWORD`, `*_ROOT_USER` / `*_ROOT_PASSWORD`).
 
 ## 5. Cấu trúc thư mục
 

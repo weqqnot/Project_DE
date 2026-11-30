@@ -27,15 +27,14 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 | `infrastructure/trino/etc/jvm.config` | `trino` | Cấu hình JVM cho Trino. |
 | `infrastructure/trino/etc/config.properties` | `trino` | Cấu hình coordinator/port của Trino. |
 | `infrastructure/trino/etc/catalog/iceberg.properties` | `trino` | Catalog Iceberg — nối tới `iceberg-rest` + MinIO. |
-| `infrastructure/trino/etc/catalog/postgresql.properties` | `trino` | Catalog Postgres — cho phép Trino query thẳng DB `postgres`. |
 | `infrastructure/trino/etc/catalog/oracle.properties` | `trino` | Catalog Oracle — cho phép Trino query thẳng Oracle XE. |
 | `infrastructure/spark/conf/spark-defaults.conf` | `spark-master`, `spark-worker` | Khai báo package Iceberg/S3 và thông tin catalog cho Spark. |
 | `infrastructure/spark/Dockerfile` | `spark-master`, `spark-worker` | Build thêm Python 3.12 (từ source) vào image `apache/spark:3.5.5` — khớp version với driver Airflow, tránh lỗi `PYTHON_VERSION_MISMATCH`. |
 | `infrastructure/airflow/Dockerfile` | `airflow-init`, `airflow-webserver`, `airflow-scheduler` | Build thêm JDK 17 + pin version `pyspark`/`apache-airflow-providers-apache-spark` vào image `apache/airflow:2.9.3`, cần để `spark-submit` chạy được từ container Airflow. |
-| `infrastructure/superset/superset_config.py` | `superset-init`, `superset` | File config Superset, trỏ qua biến `SUPERSET_CONFIG_PATH`. |
+| `infrastructure/superset/superset_config.py` | `superset-init`, `superset` | File config Superset, mount vào `/app/pythonpath` nên được tự nạp. |
 | `infrastructure/superset/Dockerfile` | `superset-init`, `superset` | Build thêm driver `trino`/`sqlalchemy-trino` vào image `apache/superset:3.1.0` (image gốc không có sẵn). |
 
-> Lưu ý: các file catalog của Trino và `spark-defaults.conf` có **hardcode sẵn** user/password (hiện khớp với `minioadmin`/`postgres`/`lakehouse` + password tương ứng trong `.env`). Nếu bạn đổi user/password trong `.env`, phải sửa thủ công lại đúng các file này (các file properties này không tự đọc `.env`).
+> Lưu ý: các file catalog của Trino và `spark-defaults.conf` có **hardcode sẵn** user/password (hiện khớp với `minioadmin`/`lakehouse` + password tương ứng trong `.env`). Nếu bạn đổi user/password trong `.env`, phải sửa thủ công lại đúng các file này (các file properties này không tự đọc `.env`).
 
 > **Lưu ý quan trọng về password chứa ký tự đặc biệt**: `AIRFLOW_DB_PASSWORD` và `SUPERSET_DB_PASSWORD` bị nhúng vào một connection string dạng `user:password@host` ở bên trong Airflow/Superset. Nếu password chứa ký tự URL-reserved (`@ : / ? # ...`), connection string sẽ bị parse sai và service lỗi kết nối DB (lỗi thật đã gặp khi dùng password `aA@123456`):
 > - **Airflow**: đã xử lý bằng script `render_db_conn.py` tự URL-encode password — password `AIRFLOW_DB_PASSWORD` chứa `@` vẫn dùng được bình thường.
@@ -58,7 +57,7 @@ cd "d:\Learning\Học\DE\slide TPBank\project-de"
 
 ### Bước 2 — Kiểm tra file `.env`
 
-File `.env` ở root chứa toàn bộ user/password/port/image version. Dùng được ngay với giá trị mặc định để test. Nếu muốn đổi password/port, sửa trực tiếp trong `.env`, không cần sửa `docker-compose.yml`.
+File `.env` ở root chỉ chứa user/password/secret key. Dùng được ngay với giá trị mặc định để test. Image version, port, tên DB ghi thẳng trong `docker-compose.yml` — muốn đổi thì sửa ở đó.
 
 ### Bước 3 — Khởi động toàn bộ hạ tầng
 
@@ -118,7 +117,7 @@ Toàn bộ quá trình này tự động, chỉ cần đợi khoảng 1–3 phú
 | PostgreSQL | `localhost:5432` | `POSTGRES_USER` / `POSTGRES_PASSWORD` |
 | Oracle XE | `localhost:1521` | `ORACLE_APP_USER` / `ORACLE_APP_USER_PASSWORD` (hoặc `system` / `ORACLE_PASSWORD`) |
 
-> Giá trị thật của tất cả tên biến trên lấy trong file `.env` — vì đây là password do bạn tự đặt (không phải giá trị cố định như `admin`/`admin`). Port cũng lấy từ `.env`, đổi port ở đó thì dùng port mới khi truy cập.
+> Giá trị thật của tất cả tên biến trên lấy trong file `.env` — vì đây là password do bạn tự đặt (không phải giá trị cố định như `admin`/`admin`). Port ghi thẳng trong `docker-compose.yml`.
 
 ## 5. Dừng / xoá hạ tầng
 
@@ -151,10 +150,10 @@ docker compose down -v
 | Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |
 |---|---|---|
 | `airflow-init`/`superset-init` ở trạng thái `Exited (1)` | Service phụ thuộc (`postgres`) chưa healthy, hoặc nội dung file script ở mục 2 bị sửa sai | Xem log: `docker compose logs <tên-service>` để biết lỗi cụ thể |
-| `minio` không lên healthy, log báo lỗi pull image | Image `bitnamilegacy/minio` bị đổi tag/không còn tồn tại | Kiểm tra lại giá trị `MINIO_IMAGE` trong `.env` |
+| `minio` không lên healthy, log báo lỗi pull image | Image `bitnamilegacy/minio` bị đổi tag/không còn tồn tại | Kiểm tra lại tag image `minio` trong `docker-compose.yml` |
 | `airflow-webserver` khởi động nhưng không healthy | `airflow-init` chưa chạy xong hoặc chạy lỗi | `docker compose logs airflow-init` để xem lỗi migrate DB |
 | Trino container tắt ngay sau khi start | Nội dung `node.properties`/`jvm.config`/`config.properties` bị sửa sai cú pháp | Xem log `docker compose logs trino`, so lại với nội dung gốc trong mục 2 |
-| Port bị trùng, container không start được | Port đó đã có chương trình khác trên máy dùng (ví dụ cổng 5432 đã có Postgres local khác chạy) | Đổi port tương ứng trong `.env`, chạy lại `docker compose up -d` |
+| Port bị trùng, container không start được | Port đó đã có chương trình khác trên máy dùng (ví dụ cổng 5432 đã có Postgres local khác chạy) | Đổi cổng bên trái của mapping `ports` trong `docker-compose.yml`, chạy lại `docker compose up -d` |
 | Máy chậm/treo khi chạy `up -d` | Không đủ RAM cho toàn bộ service cùng lúc | Tăng RAM cấp cho Docker Desktop (Settings → Resources), hoặc tắt bớt service không cần test (dùng `docker compose up -d <tên-service>` để chạy từng phần) |
 | `airflow-init`/`superset-init` lỗi `could not translate host name "...@postgres"` | `AIRFLOW_DB_PASSWORD`/`SUPERSET_DB_PASSWORD` chứa ký tự URL-reserved (`@`...) làm vỡ connection string | Với Airflow: đã tự xử lý qua `render_db_conn.py`, kiểm tra lại script này còn nguyên vẹn. Với Superset: đổi `SUPERSET_DB_PASSWORD` sang không chứa ký tự đặc biệt, rồi `docker compose down -v` + `up -d` lại (phải xoá volume vì role Postgres cũ đã tạo với password cũ) |
 | `superset-init` lỗi `relation "tables" does not exist` dù đã đổi password | Database `superset` còn ở trạng thái dở từ lần chạy lỗi trước (alembic đánh dấu đã migrate nhưng bảng chưa tạo đủ) | `docker compose down -v` để xoá sạch volume Postgres rồi `up -d` lại từ đầu |
