@@ -13,7 +13,7 @@ from common.config_loader import load_table_configs
 from common.run_audit import RunAuditLogger, RunContext
 from transform.silver_runner import DEFAULT_CONFIG_PATH, JOBS
 
-from conftest import CATALOG, build_bronze_df
+from testkit import CATALOG, build_bronze_df
 
 pytestmark = pytest.mark.integration
 

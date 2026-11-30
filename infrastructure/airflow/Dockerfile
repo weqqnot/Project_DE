@@ -17,3 +17,7 @@ RUN pip install --no-cache-dir \
     "apache-airflow==2.9.3" \
     "apache-airflow-providers-apache-spark==5.2.1" \
     "pyspark==3.5.5"
+
+# Tao san thu muc cho named volume airflow_ivy (cache jar Spark) de volume thuoc user airflow,
+# neu khong Docker se tao thu muc nay voi owner root va spark-submit khong ghi duoc.
+RUN mkdir -p /opt/airflow/.ivy2

@@ -1,0 +1,45 @@
+# Cấu hình tầng Gold (đọc bởi transform/gold_runner.py và DAG gold_serving).
+# Thiết kế cột theo các sheet *_gold trong oracle_lakehouse_table_structures.xlsx.
+#
+# write_mode:
+#   overwrite -> build lại toàn bộ bảng mỗi lần chạy, ghi đè trong 1 snapshot (dim nhỏ / có cột tính theo ngày chạy)
+#   merge     -> chỉ xử lý phần mới theo watermark_column rồi MERGE theo primary_key (fact)
+# sources: bảng đầu vào dạng <namespace>.<bảng>, ghi vào audit.etl_run_log.source_object
+# depends_on: thứ tự chạy trong DAG (bảng phụ thuộc lỗi -> bảng sau không chạy)
+
+defaults:
+  catalog: lakehouse
+  target_space: gold
+  write_mode: overwrite
+  depends_on: []
+
+tables:
+  - name: dim_date
+    sources: [silver.sales, silver.stores]
+    enabled: true
+
+  - name: dim_products
+    sources: [silver.products]
+    primary_key: product_id
+    enabled: true
+
+  - name: dim_stores
+    sources: [silver.stores]
+    primary_key: store_id
+    enabled: true
+
+  - name: fact_sales
+    sources: [silver.sales, silver.products]
+    primary_key: sales_line_id
+    write_mode: merge
+    watermark_column: _silver_updated_at
+    depends_on: [dim_date, dim_products, dim_stores]
+    enabled: true
+
+  # Cần fact_sales để tính customer_segment (số đơn, doanh thu trọn đời)
+  - name: dim_customers
+    sources: [silver.customers, gold.fact_sales]
+    primary_key: customer_id
+    vip_top_pct: 0.10    # VIP = top 10% doanh thu trọn đời trong số khách đã mua của cùng nguồn
+    depends_on: [fact_sales]
+    enabled: true

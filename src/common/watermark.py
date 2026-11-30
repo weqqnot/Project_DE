@@ -54,6 +54,21 @@ def get_last_watermark_by_source(
     return value
 
 
+def get_table_max(spark: SparkSession, full_table: str, column: str):
+    """MAX(column) của 1 bảng Iceberg (tên đầy đủ catalog.namespace.table).
+    Trả về None nếu bảng chưa tồn tại hoặc rỗng.
+    """
+    try:
+        row = spark.table(full_table).agg(F.max(column).alias("wm")).first()
+    except AnalysisException:
+        logger.info(f"Bảng {full_table} không tồn tại")
+        return None
+
+    value = row["wm"] if row else None
+    logger.info(f"Watermark {full_table}.{column}: {value}")
+    return value
+
+
 def build_incremental_predicate(watermark_column: str, last_value) -> str | None:
     """Tạo điều kiện WHERE đọc bản ghi mới hơn `last_value` từ Oracle.
     Trả về None nếu chưa có mốc.

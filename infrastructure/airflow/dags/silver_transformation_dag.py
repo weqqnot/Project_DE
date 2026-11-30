@@ -1,15 +1,3 @@
-"""Bronze -> Silver: mỗi bảng trong `src/config/silver_tables.yaml` là 1 task spark-submit.
-
-- **Lịch**: tự chạy khi *cả 2* task Bronze (oracle, csv) cập nhật Dataset; vẫn Trigger tay được.
-- **Thứ tự**: sinh từ `depends_on` trong yaml (customers / stores / products trước, sales sau để tra FK).
-  Thêm, bật/tắt bảng chỉ cần sửa yaml, không sửa DAG.
-- **max_active_tasks=1**: worker Spark chỉ 2 core / 2G; chạy song song nhiều app chỉ khiến các app
-  chờ nhau và tốn RAM driver (deploy-mode client chạy driver ngay trong container Airflow).
-- **Chạy lại 1 bảng**: Clear đúng task đó. Job idempotent theo watermark nên bảng không có dữ liệu
-  mới sẽ SKIPPED; bảng phụ thuộc lỗi -> task sau `upstream_failed`, không dồn dòng mồ côi FK vào quarantine.
-- **Kết thúc**: `silver_done` cập nhật Dataset `lakehouse://silver` để DAG gold chạy tiếp.
-"""
-
 from datetime import datetime, timedelta
 
 from airflow import DAG
@@ -41,13 +29,14 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     max_active_tasks=1,
-    dagrun_timeout=timedelta(hours=3),
+    # Nạp lần đầu silver.sales (~20M dòng) trên worker 2 core/2G mất > 1h; các lần sau incremental nhanh hơn nhiều
+    dagrun_timeout=timedelta(hours=4),
     tags=["silver", "transform"],
     doc_md=__doc__,
     default_args={
         "retries": 1,
         "retry_delay": timedelta(minutes=5),
-        "execution_timeout": timedelta(hours=1),
+        "execution_timeout": timedelta(hours=3),
     },
 ) as dag:
     configs = load_table_configs(SILVER_CONFIG)  # chỉ gồm bảng enabled
