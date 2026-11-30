@@ -1,7 +1,12 @@
 from datetime import datetime, timedelta
+import sys
+from pathlib import Path
 
 from airflow import DAG
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+
+# Thêm đường dẫn thư mục hiện tại vào sys.path để Airflow tìm thấy module helper
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 RUN_CONTEXT_ARGS = [
     "--batch-code", "{{ run_id }}",

@@ -223,6 +223,9 @@ services:
       AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
       PYTHONPATH: /opt/airflow/src
       SPARK_CONF_DIR: /opt/spark/conf
+      ORACLE_HOST: ${ORACLE_HOST:-oracle-db}
+      ORACLE_PORT: ${ORACLE_PORT:-1521}
+      ORACLE_SERVICE: ${ORACLE_SERVICE_NAME:-XEPDB1}
       ORACLE_APP_USER: ${ORACLE_APP_USER}
       ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
 
@@ -242,7 +245,7 @@ services:
           --email "${AIRFLOW_ADMIN_EMAIL}" || true
     volumes:
       - ./infrastructure/airflow/dags:/opt/airflow/dags
-      - ./tests/dags:/opt/airflow/dags/connectivity_tests
+      - ./tests/dags:/opt/airflow/dags
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
@@ -271,7 +274,7 @@ services:
       - "${AIRFLOW_WEBSERVER_PORT}:8080"
     volumes:
       - ./infrastructure/airflow/dags:/opt/airflow/dags
-      - ./tests/dags:/opt/airflow/dags/connectivity_tests
+      - ./tests/dags:/opt/airflow/dags
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
@@ -304,7 +307,7 @@ services:
     command: scheduler
     volumes:
       - ./infrastructure/airflow/dags:/opt/airflow/dags
-      - ./tests/dags:/opt/airflow/dags/connectivity_tests
+      - ./tests/dags:/opt/airflow/dags
       - ./infrastructure/airflow/logs:/opt/airflow/logs
       - ./infrastructure/airflow/plugins:/opt/airflow/plugins
       - ./infrastructure/airflow/config:/opt/airflow/config
