@@ -7,7 +7,8 @@ volumes:
   minio_data:
   postgres_data:
   superset_home:
-  airflow_ivy: # cache jar Spark (spark.jars.ivy) cho spark-submit chay trong Airflow
+  airflow_ivy:
+    # cache jar Spark (spark.jars.ivy) cho spark-submit chay trong Airflow
 
     # Khoi cau hinh dung chung
 x-spark-common: &spark-common
@@ -304,3 +305,44 @@ services:
         condition: service_completed_successfully
     ports:
       - "8088:8088"
+
+  redis:
+    image: redis:7.4.12-alpine
+    networks:
+      - lakehouse_net
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    networks:
+      - lakehouse_net
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  superset-worker:
+    <<: *superset-common
+    depends_on:
+      superset:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    command: [ "celery", "-A", "superset.tasks.celery_app:app", "worker", "-l", "INFO", "-c", "2" ]
+    healthcheck:
+      disable: true
+
+  superset-beat:
+    <<: *superset-common
+    depends_on:
+      redis:
+        condition: service_healthy
+      superset-worker:
+        condition: service_started
+    command: [ "celery", "-A", "superset.tasks.celery_app:app", "beat", "-l", "INFO", "-s", "/tmp/celerybeat-schedule" ]
+    healthcheck:
+      disable: true
