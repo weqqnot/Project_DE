@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+from common.alerting import notify_sla_miss, notify_task_failure
 
 CONTAINER_SRC_DIR = Path("/opt/airflow/src")
 REPOSITORY_SRC_DIR = Path(__file__).resolve().parents[3] / "src"
@@ -35,6 +36,7 @@ def default_args(execution_timeout: timedelta) -> dict:
         "retries": 1,
         "retry_delay": timedelta(minutes=5),
         "execution_timeout": execution_timeout,
+        "on_failure_callback": notify_task_failure,
     }
 
 

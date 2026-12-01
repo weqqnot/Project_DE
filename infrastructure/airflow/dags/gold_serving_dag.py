@@ -7,7 +7,7 @@ from airflow import DAG
 from airflow.datasets import Dataset
 from airflow.operators.empty import EmptyOperator
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
-
+from common.alerting import notify_sla_miss, notify_task_failure
 from common.config_loader import load_table_configs  # PYTHONPATH=/opt/airflow/src (docker-compose)
 
 SRC_DIR = "/opt/airflow/src"
@@ -39,7 +39,9 @@ with DAG(
         "retries": 1,
         "retry_delay": timedelta(minutes=5),
         "execution_timeout": timedelta(hours=2),
+        "on_failure_callback": notify_task_failure,
     },
+    sla_miss_callback=notify_sla_miss,
 ) as dag:
     configs = load_table_configs(GOLD_CONFIG)  # chỉ gồm bảng enabled
 

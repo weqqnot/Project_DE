@@ -5,6 +5,7 @@ from pyspark.sql import functions as F
 from pyspark.sql.utils import AnalysisException
 
 from common.dq import Rule, log_violations, split_by_rules, tag_raw
+from common.dq_audit import DQAuditLogger
 from common.iceberg_writer import latest_snapshot_id, merge_silver, write_quarantine
 from common.logger import get_logger
 from common.run_audit import RunAuditLogger
@@ -55,7 +56,7 @@ class BaseSilver:
         w = Window.partitionBy("_source_system", *self.cfg["natural_keys"]).orderBy(*order)
         return df.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").drop("_rn")
 
-    def run(self, run_log: RunAuditLogger) -> None:
+    def run(self, run_log: RunAuditLogger, dq_logger: DQAuditLogger | None = None) -> None:
         cfg = self.cfg
         sources = ", ".join(s["table"] for s in cfg["source"])
         with run_log.track(self.target, "iceberg", sources, cfg["write_mode"]) as rec:
@@ -76,7 +77,12 @@ class BaseSilver:
                     rec.mark_skipped()
                     return
 
-                log_violations(df, self.rules)
+                violations = log_violations(df, self.rules)
+
+                # Ghi kết quả DQ check vào audit.dq_check_results
+                if dq_logger is not None and self.rules:
+                    dq_logger.record_checks(self.target, self.rules, violations, stats["n"])
+
                 valid, rejects = split_by_rules(df, self.rules)
                 n_rejects = rejects.count()
 

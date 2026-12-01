@@ -16,7 +16,7 @@ tables:
     primary_keys: [customer_key]
     num_partitions: 4
     partition_column: updated_at
-    enabled: true
+    enabled: false
 
   - name: sales_db
     entity: sales
@@ -24,7 +24,7 @@ tables:
     primary_keys: [order_number, line_item]
     num_partitions: 8
     partition_column: updated_at
-    enabled: true
+    enabled: false
 
   - name: stores_db
     entity: stores

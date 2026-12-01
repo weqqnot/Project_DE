@@ -11,7 +11,7 @@ from airflow.operators.empty import EmptyOperator
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common.config_loader import load_table_configs
-from task1_common import SRC_DIR, default_args, spark_task
+from task1_common import SRC_DIR, default_args, notify_sla_miss, spark_task
 
 BRONZE_ORACLE = Dataset("lakehouse://bronze/oracle")
 BRONZE_CSV = Dataset("lakehouse://bronze/csv")
@@ -19,7 +19,7 @@ SILVER = Dataset("lakehouse://silver")
 SILVER_CONFIG = SRC_DIR / "config" / "silver_tables.yaml"
 
 with DAG(
-    dag_id="silver_transformation",
+    dag_id="silver_transformation_test",
     description="Transform Bronze tables into Silver",
     start_date=datetime(2026, 1, 1),
     schedule=(BRONZE_ORACLE & BRONZE_CSV),
@@ -30,6 +30,7 @@ with DAG(
     dagrun_timeout=timedelta(hours=4),
     tags=["dataops", "silver", "staged"],
     default_args=default_args(execution_timeout=timedelta(hours=3)),
+    sla_miss_callback=notify_sla_miss,
 ) as dag:
     configs = load_table_configs(SILVER_CONFIG)
     tasks = {

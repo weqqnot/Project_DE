@@ -14,12 +14,12 @@ tables:
   - name: customers_csv
     entity: customers
     source_folder: customers
-    enabled: true
+    enabled: false
 
   - name: sales_csv
     entity: sales
     source_folder: sales
-    enabled: true
+    enabled: false
 
   - name: stores_csv
     entity: stores

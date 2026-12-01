@@ -38,8 +38,12 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
+    # 1. Thư mục DAG chính
     - ./infrastructure/airflow/dags:/opt/airflow/dags
+    # 2. Thư mục DAG test: mount vào thư mục con /opt/airflow/dags/dataops_task1
+    - ./tests/dataops_task1/dags:/opt/airflow/dags/dataops_task1
     - ./infrastructure/airflow/logs:/opt/airflow/logs
+    - ./tests/dataops_task1/logs:/opt/airflow/logs/dataops_task1
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
     - ./tests/jobs:/opt/airflow/jobs
