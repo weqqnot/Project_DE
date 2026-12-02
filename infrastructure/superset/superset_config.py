@@ -1,4 +1,5 @@
 import os
+from superset.config import CeleryConfig
 
 from celery.schedules import crontab
 
@@ -16,8 +17,10 @@ FEATURE_FLAGS = {
     "ENABLE_TEMPLATE_PROCESSING": True,
     "ALERT_REPORTS": True,
     "ALERT_REPORT_WEBHOOK": True,
+    "ALERTS_ATTACH_REPORTS": True,
 }
 
+<<<<<<< HEAD
 # Luong 3: Celery + Redis cho Superset Alerts & Reports
 REDIS_HOST = os.environ.get("REDIS_HOST", "redis")
 REDIS_PORT = os.environ.get("REDIS_PORT", "6379")
@@ -55,3 +58,23 @@ SMTP_MAIL_FROM = os.environ.get("SMTP_MAIL_FROM", "superset-alerts@lakehouse.loc
 ALERT_REPORTS_NOTIFICATION_DRY_RUN = False
 WEBDRIVER_BASEURL = "http://superset:8088/"
 WEBDRIVER_BASEURL_USER_FRIENDLY = "http://localhost:8088/"
+=======
+class ReportsCeleryConfig(CeleryConfig):
+    broker_url = "redis://redis:6379/0"
+    result_backend = "redis://redis:6379/1"
+
+
+CELERY_CONFIG = ReportsCeleryConfig
+
+SMTP_HOST = "mailpit"
+SMTP_PORT = 1025
+SMTP_STARTTLS = False
+SMTP_SSL = False
+SMTP_USER = ""
+SMTP_PASSWORD = ""
+SMTP_MAIL_FROM = "superset-demo@example.com"
+ALERT_REPORTS_NOTIFICATION_DRY_RUN = False
+
+WEBDRIVER_BASEURL = "http://superset:8088"
+WEBDRIVER_BASEURL_USER_FRIENDLY = "http://localhost:8088"
+>>>>>>> 0766ed093b406335c38e3ef3a7928a462dd7a84e

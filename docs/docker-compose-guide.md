@@ -70,9 +70,9 @@ Cluster Spark ở mode tối giản (1 master + 1 worker), dùng để chạy jo
 - Chỉ build Python vào image là **chưa đủ** — phải khai báo thêm Spark conf `spark.pyspark.python=/usr/local/bin/python3.12` ở phía job submit (xem `tests/dags/*.py`, dùng tham số `conf` của `SparkSubmitOperator`) để driver chỉ định đúng executable này cho executor dùng. PySpark **không tự đọc** biến môi trường `PYSPARK_PYTHON`/`spark.executorEnv.PYSPARK_PYTHON` đặt sẵn trong image executor — giá trị thực sự được dùng đến từ Spark conf `spark.pyspark.python` do driver truyền xuống lúc submit job.
 
 ### 2.6. `trino`
-Query engine SQL, đóng vai trò lớp **truy vấn** phục vụ Superset (và người dùng trực tiếp), có thể query thẳng table Iceberg (qua `iceberg-rest`) cũng như federation sang Postgres/Oracle.
+Trino chạy câu SQL cho Superset và người dùng trực tiếp. Hai catalog của dự án là `iceberg` để đọc bảng qua `iceberg-rest` và `oracle` để kiểm tra nguồn Oracle.
 - Không có biến `environment` vì toàn bộ cấu hình của Trino (catalog, JVM, node) được định nghĩa bằng **file**, mount trực tiếp từ `./infrastructure/trino/etc` vào `/etc/trino` (thay thế cấu hình mặc định của image).
-- `depends_on.iceberg-rest.condition: service_started`: chỉ cần container đã start (REST catalog không có healthcheck riêng) là Trino có thể start theo — việc catalog có sẵn sàng thật hay chưa do Trino tự retry khi connector `iceberg` được dùng.
+- `depends_on.iceberg-rest.condition: service_healthy` yêu cầu healthcheck của Iceberg REST thành công trước khi Compose khởi động Trino.
 
 ### 2.7. `airflow-init` / `airflow-webserver` / `airflow-scheduler`
 Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dockerfile` thành `lakehouse-airflow:2.9.3`) nhưng đóng 3 vai trò khác nhau trong một cụm Airflow chạy `LocalExecutor`:
@@ -82,9 +82,9 @@ Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dock
 - **`airflow-scheduler`**: tiến trình lập lịch, quét `dags/` và kích hoạt task — không cần expose port vì không có giao diện riêng.
 - `AIRFLOW__CORE__EXECUTOR=LocalExecutor`: chạy task trực tiếp trên máy chạy scheduler (không cần Celery/Redis) — phù hợp quy mô dev/demo.
 - `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py`: thay vì ghép thẳng connection string trong YAML (`...@${AIRFLOW_DB_PASSWORD}@postgres...`), dùng cơ chế `_CMD` của Airflow để gọi script Python tự `urllib.parse.quote_plus` user/password trước khi build URI. Lý do: nếu `AIRFLOW_DB_PASSWORD` chứa ký tự URL-reserved (`@`, `:`...), ghép thẳng trong YAML sẽ làm vỡ connection string (lỗi thật đã gặp: `could not translate host name "...@postgres"`). Script đọc 3 biến `AIRFLOW_DB_USER`/`AIRFLOW_DB_PASSWORD`/`AIRFLOW_DB` được khai báo thêm trong cùng khối `environment` để dùng `os.environ`. Đây là nơi Airflow lưu toàn bộ metadata (DAG run, task instance, connection, variable...).
-- Khối `environment: &airflow-common-env` ở `airflow-init` được định nghĩa một lần và tái sử dụng (`*airflow-common-env`) ở hai service còn lại để đảm bảo cả 3 luôn trỏ về cùng một DB.
+- Khối `x-airflow-common` dùng chung cho cả ba service qua `<<: *airflow-common`, gồm kết nối metadata, biến môi trường và các thư mục được mount.
 - Cả 3 cùng mount `dags/`, `logs/`, `plugins/`, `config/` từ `./infrastructure/airflow/` — DAG viết ra ở đây sẽ được cả scheduler và webserver thấy.
-- `airflow-webserver`/`airflow-scheduler` đều `depends_on.airflow-init.condition: service_completed_successfully` — phải migrate DB xong mới được start, tránh lỗi "chưa có schema".
+- Webserver và scheduler đều đợi `airflow-init` thoát mã `0`. Scheduler còn đợi Iceberg REST qua healthcheck để sẵn sàng khi gọi job Spark.
 
 ### 2.8. `superset-init` / `superset`
 Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfile` thành `lakehouse-superset:3.1.0`), mô hình init-job + service tương tự Airflow:
@@ -96,14 +96,21 @@ Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfil
 - `superset_config.py`: mount `./infrastructure/superset` vào `/app/pythonpath` (đã nằm trong `PYTHONPATH` của image) nên Superset tự nạp file này, không cần biến `SUPERSET_CONFIG_PATH`. File chứa các override cấu hình nâng cao (secret key, feature flag...).
 - Cả hai cùng dùng named volume `superset_home` để giữ lại các dữ liệu runtime Superset tự sinh ra (cache, asset...).
 
+### 2.9. Mailpit và Superset Reports
+
+- `mailpit` nhận SMTP nội bộ ở cổng `1025`. Máy Windows mở hộp thư thử tại `http://localhost:8025`.
+- `redis` chuyển việc cho Celery. `superset-worker` đợi Superset, Redis và Mailpit. `superset-beat` đưa công việc vào hàng đợi theo lịch.
+- Luồng SQL Lab truy vấn trực tiếp qua Trino. Lệnh dựng luồng lõi trong [hướng dẫn Windows](dung-may-moi.md) bật Mailpit cho cảnh báo Airflow. Các service Redis, worker và beat được bật riêng khi nghiệm thu Superset Reports.
+
 ## 3. Thứ tự khởi động tổng quát
 
 ```
-postgres ──┬─► airflow-init ──► airflow-webserver / airflow-scheduler
-           ├─► superset-init ──► superset
-           └─► iceberg-rest ◄── minio (tự tạo bucket lúc start)
-                    ▲
-         spark-master/worker, trino (phụ thuộc iceberg-rest đã start)
+postgres → airflow-init → airflow-webserver
+postgres → airflow-init → airflow-scheduler ← iceberg-rest khỏe
+postgres → superset-init → superset
+postgres khỏe + minio khỏe → iceberg-rest khỏe → trino
+spark-master → spark-worker
+superset khỏe + redis khỏe + mailpit đã chạy → superset-worker → superset-beat
 ```
 
-Toàn bộ thứ tự này được Compose tự suy ra từ `depends_on` khi chạy `docker compose up -d` — không cần chạy từng service theo tay.
+Compose dùng `depends_on` để khởi động các dịch vụ phụ thuộc theo thứ tự. Trạng thái Spark worker cần kiểm tra ở Spark Master UI. Với nhóm báo cáo, beat còn có phụ thuộc riêng vào healthcheck Redis.
