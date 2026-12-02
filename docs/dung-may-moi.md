@@ -59,12 +59,18 @@ Test-Path .\docker-compose.yml
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Giá trị Oracle và MinIO phải khớp ở các nơi dùng chúng. Nếu nhóm cấp thông tin kết nối khác, đọc mục đồng bộ cấu hình trong README trước khi sửa. Trên Windows, mở Trino tại `https://localhost:8082`. Superset trong Docker gọi `https://trino:8443`. [Cách đồng bộ cấu hình](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone) · [Mạng trong Docker Compose](https://docs.docker.com/compose/how-tos/networking/)
+
+Tạo chứng chỉ và hai tài khoản Trino theo [bước chuẩn bị xác thực](xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ) trước khi chạy Compose.
+
+```powershell
+Test-Path .env
 docker compose config --quiet
 ```
 
-Giá trị Oracle và MinIO phải khớp ở các nơi dùng chúng. Nếu nhóm cấp thông tin kết nối khác, đọc mục đồng bộ cấu hình trong README trước khi sửa. Ví dụ `8082:8080` nghĩa là Windows mở Trino qua cổng `8082`, còn Superset trong Docker gọi `trino:8080`. [Cách đồng bộ cấu hình](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone) · [Mạng trong Docker Compose](https://docs.docker.com/compose/how-tos/networking/)
-
-**Xong bước này khi** `Test-Path` trả `True` và `docker compose config --quiet` kết thúc thành công. Lệnh này chỉ kiểm tra Compose đọc được cấu hình.
+**Xong bước này khi** `Test-Path` trả `True` và `docker compose config --quiet` kết thúc thành công. Lệnh thứ hai kiểm tra Compose đọc được cấu hình.
 
 ## 3. Bật hạ tầng lõi và kiểm tra từng dịch vụ
 
@@ -96,17 +102,15 @@ docker compose exec -T minio mc ls local
 ## 4. Kiểm tra đường đi Spark → Iceberg → MinIO → Trino
 
 1. Mở [Airflow](http://localhost:8083), tìm `test_bronze_connectivity`, bật công tắc nếu đang Paused và bấm **Trigger DAG**. DAG này tạo dữ liệu nhỏ trong các bảng `test_connectivity`.
-2. Mở **Grid** và đợi ba task xanh, sau đó chạy khối SQL dưới đây từ PowerShell.
+2. Mở **Grid** và đợi ba task xanh. Mở [Trino CLI qua HTTPS](xac-thuc-trino.md#dùng-cli-trong-docker), nhập mật khẩu của `hocvien` và dán khối SQL ở dấu nhắc `trino>`.
 
-```powershell
-@'
+```sql
 SELECT 1 AS step, 'Bronze' AS zone, count(*) AS rows_found FROM iceberg.bronze.test_connectivity
 UNION ALL
 SELECT 2, 'Silver', count(*) FROM iceberg.silver.test_connectivity
 UNION ALL
 SELECT 3, 'Gold', count(*) FROM iceberg.gold.test_connectivity
 ORDER BY step;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
 ```
 
 **Xong bước này khi** Trino trả **Bronze 2, Silver 2, Gold 1**. Nếu một task đỏ, mở **Grid → task đỏ → Logs** để xem lỗi đầu tiên. [DAG kiểm tra kết nối](../tests/dags/test_bronze_connectivity_dag.py)
@@ -227,15 +231,19 @@ Get-ChildItem -Path data -Recurse -Filter 2026-01-02.csv | Select-Object -Expand
 
 ### 5.3. Kiểm tra cả hai nguồn trước khi bật pipeline
 
-```powershell
-@'
+Chạy các câu SQL sau trong Trino CLI.
+
+```sql
 SHOW TABLES FROM oracle.lakehouse;
 SELECT 'customers' AS table_name, count(*) AS rows_found FROM oracle.lakehouse.customers
 UNION ALL SELECT 'stores', count(*) FROM oracle.lakehouse.stores
 UNION ALL SELECT 'products', count(*) FROM oracle.lakehouse.products
 UNION ALL SELECT 'sales', count(*) FROM oracle.lakehouse.sales;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
+```
 
+Kiểm tra các tệp CSV trong PowerShell.
+
+```powershell
 Get-ChildItem -Path data/customers,data/stores,data/products,data/sales -Filter '*.csv' -File |
     Select-Object DirectoryName,Name,Length
 ```
@@ -254,10 +262,9 @@ Get-ChildItem -Path data/customers,data/stores,data/products,data/sales -Filter 
 | Silver | Spark chuẩn hóa dữ liệu, kiểm tra khóa và chỉ chuyển các dòng hợp lệ sang bảng dùng tiếp. |
 | Gold | Spark tạo `fact_sales` và các bảng chiều để người dùng có thể hỏi về doanh thu, sản phẩm hoặc cửa hàng. |
 
-Khi Gold xanh, chạy SQL ở PowerShell. Khối `@' ... '@` giữ nguyên ký tự `$` trong tên bảng metadata của Iceberg.
+Khi Gold xanh, chạy các câu SQL sau trong Trino CLI.
 
-```powershell
-@'
+```sql
 SELECT 'Bronze Oracle' AS stage, count(*) AS sales_rows FROM iceberg.bronze.sales_db
 UNION ALL SELECT 'Bronze CSV', count(*) FROM iceberg.bronze.sales_csv
 UNION ALL SELECT 'Silver', count(*) FROM iceberg.silver.sales
@@ -271,12 +278,11 @@ GROUP BY 1
 ORDER BY 1;
 
 SELECT file_path FROM iceberg.gold."fact_sales$files" LIMIT 1;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
 ```
 
 **Kết quả dự kiến với bộ mẫu và volume sạch** là Bronze Oracle **1**, Bronze CSV **1**, Silver **2**, Gold **2**. Gold có **1 khóa riêng mỗi nguồn**, doanh thu gộp **40,00 USD từ Oracle** và **30,00 USD từ CSV**. Đường dẫn tệp bắt đầu bằng `s3://warehouse/`. Nếu dùng nguồn thật, đối chiếu theo số liệu của bộ đó ở bước 5.
 
-Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env`, tạo database connection với URI `trino://trino@trino:8080/iceberg` và bật **Expose in SQL Lab**. Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`. [Hướng dẫn SQL Lab](luong-superset-chi-tiet.md)
+Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env` rồi [thiết lập kết nối Trino cho SQL Lab](xac-thuc-trino.md#6-nối-superset-sql-lab-với-trino). Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`.
 
 **Xong bước này khi** ba DAG xanh, Trino đọc đúng số dòng theo nguồn và SQL Lab trả cùng số dòng với Trino.
 
@@ -287,13 +293,11 @@ Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản
 3. Chạy lại khối SQL của bước 6. Số dòng, số khóa riêng và tổng tiền phải giữ nguyên. Với bộ mẫu, Gold vẫn có **2 dòng và tổng 70,00 USD**.
 4. Dùng audit để xem từng bảng đã làm gì. Thay ba chuỗi trong dấu `< >` bằng Run ID của **lượt thứ hai**, giữ dấu nháy đơn bao quanh. Cột `batch_code` trong audit lấy giá trị từ Run ID.
 
-```powershell
-@'
+```sql
 SELECT dag_id, task_id, target_table, status, rows_written, snapshot_id
 FROM iceberg.audit.etl_run_log
 WHERE batch_code IN ('<Run ID Bronze>', '<Run ID Silver>', '<Run ID Gold>')
 ORDER BY dag_id, task_id, target_table;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
 ```
 
 **Xong bước này khi** Airflow xanh, các bảng Bronze, Silver và `fact_sales` ghi `SKIPPED` với `rows_written = 0` trong audit, còn bốn bảng chiều Gold ghi `SUCCESS` vì cấu hình ghi đè toàn bảng. Một task Airflow có thể xanh dù audit báo bảng được bỏ qua vì task đã thực hiện thành công việc kiểm tra phần mới. [Cách Gold cập nhật bảng](../src/config/gold_tables.yaml)

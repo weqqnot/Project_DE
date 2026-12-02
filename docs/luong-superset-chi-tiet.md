@@ -32,12 +32,12 @@ sequenceDiagram
     actor User as Người dùng (DE / Analyst)
     participant Web as Superset Web (:8088)
     participant PG as Postgres (Superset Metadata)
-    participant Trino as Trino Coordinator (:8080)
+    participant Trino as Trino Coordinator (HTTPS :8443)
     participant Iceberg as Iceberg REST + MinIO
 
     User->>Web: 1. Mở SQL Lab, viết/chọn Saved Query & bấm Run
     Web->>PG: 2. Lưu trạng thái query (RUNNING) vào Query History
-    Web->>Trino: 3. Gửi câu SQL qua SQLAlchemy URI (trino://trino@trino:8080/iceberg)
+    Web->>Trino: 3. Gửi SQL qua HTTPS với tài khoản superset_service
     Trino->>Iceberg: 4. Lấy metadata bảng từ Iceberg REST & đọc file Parquet trên MinIO
     Iceberg-->>Trino: 5. Trả dữ liệu đã lọc/tổng hợp
     Trino-->>Web: 6. Trả tập kết quả (rows)
@@ -46,10 +46,10 @@ sequenceDiagram
 ```
 
 ### Diễn giải từng bước
-1. **Kết nối nguồn dữ liệu (làm 1 lần):** Admin khai báo Database Connection tới Trino bằng URI nội bộ trong Docker: `trino://trino@trino:8080/iceberg` và bật tùy chọn *Expose in SQL Lab*.
-2. **Thực thi truy vấn:** Người dùng mở `SQL → SQL Lab`, chọn database `Trino - Iceberg`, chọn schema (`audit`, `quarantine`, `silver`, `gold`) rồi bấm **Run**.
+1. **Kết nối nguồn dữ liệu:** Admin khai báo URI `trino://superset_service@trino:8443/iceberg`, nhập CA và thông tin xác thực rồi bật *Expose in SQL Lab*. [Cách nối Superset với Trino](xac-thuc-trino.md#6-nối-superset-sql-lab-với-trino)
+2. **Gửi truy vấn:** Người dùng mở `SQL → SQL Lab`, chọn database `Trino - Iceberg`, chọn schema (`audit`, `quarantine`, `silver`, `gold`) rồi bấm **Run**.
 3. **Ghi vết chạy:** Superset ghi nhận 1 bản ghi mới vào Postgres (metadata DB của Superset) để theo dõi tiến độ.
-4. **Đẩy xuống Query Engine:** Superset không tự tính toán dữ liệu lớn mà chuyển câu SQL sang **Trino** (`trino:8080`).
+4. **Thực thi truy vấn:** Superset gửi câu SQL đến Trino qua `https://trino:8443`. Trino lập kế hoạch và thực thi truy vấn.
 5. **Đọc Lakehouse:** Trino hỏi **Iceberg REST Catalog** để biết danh sách file Parquet mới nhất (snapshot hiện tại), sau đó đọc file từ **MinIO** và thực hiện `WHERE / GROUP BY / JOIN`.
 6. **Trả kết quả & Lưu trữ:** Trino trả kết quả về Superset Web hiển thị dạng bảng. Người dùng bấm **Save** để lưu vào **Saved Queries** cho lần sau dùng lại.
 
@@ -95,7 +95,7 @@ flowchart LR
     U["Người dùng đăng nhập\n(admin / de_user / analyst_user)"] --> W["Superset Web\n(SQL Lab / Menu)"]
     W --> FAB{"Cổng bảo mật RBAC\n(Flask-AppBuilder)\nKiểm tra Role & Permission"}
 
-    FAB -- "Có quyền\n(schema_access / datasource_access)" --> T["Trino (:8080)"]
+    FAB -- "Có quyền\n(schema_access / datasource_access)" --> T["Trino (HTTPS :8443)"]
     T --> I["Iceberg Tables\n(Đọc dữ liệu & trả kết quả)"]
 
     FAB -- "Không có quyền\n(VD: Analyst đọc audit/PII\nhoặc vào quản lý User/Role)" --> B["CHẶN NGAY (403 Forbidden)\nAccess Denied\nKhông gửi query xuống Trino"]
@@ -198,7 +198,7 @@ Nếu yêu cầu đặt ra là **hoàn toàn không tạo cả Chart lẫn Dashb
 sequenceDiagram
     participant Sched as Airflow Scheduler (:8083)
     participant Py as Task PythonOperator (daily_report_dag)
-    participant Trino as Trino (:8080)
+    participant Trino as Trino (HTTPS :8443)
     participant Gold as Iceberg Gold / Audit
     participant Mail as Mailpit SMTP (:1025 / UI :8025)
 
@@ -216,7 +216,7 @@ sequenceDiagram
 ### Diễn giải từng bước
 1. **Chuẩn hóa SQL trên Superset:** Team viết và kiểm tra câu SQL tổng hợp (tầng Gold / Audit) ngay trên **Superset SQL Lab**, sau đó lưu lại dưới dạng Saved Query (đóng vai trò "nguồn SQL chuẩn").
 2. **Lập lịch trên Airflow:** Tạo 1 DAG mới `infrastructure/airflow/dags/daily_report_dag.py` (chạy nối tiếp sau `gold_serving_dag` hoặc theo lịch `@daily`).
-3. **Truy vấn dữ liệu qua Trino:** Task `PythonOperator` trong Airflow mở kết nối tới `trino:8080`, chạy câu SQL báo cáo trên tầng Gold/Audit.
+3. **Truy vấn dữ liệu qua Trino:** Khi triển khai luồng báo cáo này, cấu hình client của task Airflow dùng `https://trino:8443`, CA lab và tài khoản dịch vụ được cấp cho báo cáo. Task chạy SQL trên tầng Gold/Audit. [Trino Python client · Basic authentication và chứng chỉ](https://github.com/trinodb/trino-python-client#authentication-mechanisms)
 4. **Xuất file báo cáo:** Python ghi kết quả ra file `.csv` (hoặc `.xlsx` bằng `pandas` / `csv` chuẩn của Python).
 5. **Gửi Email đính kèm:** Dùng thư viện `smtplib` (có sẵn trong Python) gửi email đính kèm file CSV vào `mailpit:1025`.
 6. **Nghiệm thu:** Trên Airflow Webserver (`:8083`) thấy task xanh (`success`), mở Mailpit (`:8025`) thấy email báo cáo có file đính kèm mở ra đúng số liệu tầng Gold.

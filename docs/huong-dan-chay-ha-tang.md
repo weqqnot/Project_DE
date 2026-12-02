@@ -61,6 +61,8 @@ File `.env` ở root chỉ chứa user/password/secret key. Dùng được ngay 
 
 ### Bước 3 — Khởi động toàn bộ hạ tầng
 
+Tạo chứng chỉ và tài khoản Trino theo [bước chuẩn bị xác thực](xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ) trước khi chạy Compose lần đầu trên máy này.
+
 ```bash
 docker compose up -d
 ```
@@ -110,7 +112,7 @@ Toàn bộ quá trình này tự động, chỉ cần đợi khoảng 1–3 phú
 | MinIO API (S3 endpoint) | http://localhost:9000 | — |
 | Spark Master UI | http://localhost:8080 | — |
 | Spark Worker UI | http://localhost:8081 | — |
-| Trino UI | http://localhost:8082 | Username bất kỳ (chưa cấu hình authentication thật, xem mục 6) |
+| Trino UI | https://localhost:8082 | Đăng nhập bằng tài khoản Trino đã tạo. [Cách nhập CA lab và kiểm tra đăng nhập](xac-thuc-trino.md#5-kiểm-tra-trino-bằng-cli-và-trình-duyệt) |
 | Airflow Webserver | http://localhost:8083 | `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` |
 | Superset | http://localhost:8088 | `SUPERSET_ADMIN_USER` / `SUPERSET_ADMIN_PASSWORD` |
 | Iceberg REST Catalog | http://localhost:8181 | — (gọi qua API, không có UI) |

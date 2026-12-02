@@ -71,7 +71,7 @@ Cluster Spark ở mode tối giản (1 master + 1 worker), dùng để chạy jo
 
 ### 2.6. `trino`
 Trino chạy câu SQL cho Superset và người dùng trực tiếp. Hai catalog của dự án là `iceberg` để đọc bảng qua `iceberg-rest` và `oracle` để kiểm tra nguồn Oracle.
-- Không có biến `environment` vì toàn bộ cấu hình của Trino (catalog, JVM, node) được định nghĩa bằng **file**, mount trực tiếp từ `./infrastructure/trino/etc` vào `/etc/trino` (thay thế cấu hình mặc định của image).
+- Cấu hình catalog, JVM và node được mount từ `./infrastructure/trino/etc` vào `/etc/trino`. `env_file` nạp shared secret, còn mount `/run/trino-auth` cấp tệp mã băm mật khẩu và chứng chỉ. Docker công bố HTTPS ở `localhost:8082`, còn Superset gọi `trino:8443`. [Hướng dẫn xác thực Trino](xac-thuc-trino.md)
 - `depends_on.iceberg-rest.condition: service_healthy` yêu cầu healthcheck của Iceberg REST thành công trước khi Compose khởi động Trino.
 
 ### 2.7. `airflow-init` / `airflow-webserver` / `airflow-scheduler`
