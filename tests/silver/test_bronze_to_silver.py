@@ -10,6 +10,7 @@ import pytest
 from pyspark.sql import functions as F
 
 from common.config_loader import load_table_configs
+from common.dq_audit import FAIL, PASS, WARN, DqAuditLogger
 from common.run_audit import RunAuditLogger, RunContext
 from transform.silver_runner import DEFAULT_CONFIG_PATH, JOBS
 
@@ -47,10 +48,15 @@ class Pipeline:
 
     def run(self, batch_code):
         """Chạy 4 bảng theo thứ tự trong silver_tables.yaml (master trước, sales sau) như silver_runner."""
-        run_log = RunAuditLogger(RunContext(batch_id=f"uuid-{batch_code}", batch_code=batch_code, job_name="silver_test"))
+        ctx = RunContext(batch_id=f"uuid-{batch_code}", batch_code=batch_code, job_name="silver_test")
+        run_log, self.dq = RunAuditLogger(ctx), DqAuditLogger(ctx, CATALOG)
         for cfg in self.cfgs:
-            JOBS[cfg["name"]](self.spark, cfg).run(run_log)
+            JOBS[cfg["name"]](self.spark, cfg).run(run_log, self.dq)
         return {r.target_table.rsplit(".", 1)[-1]: r for r in run_log.records}
+
+    def dq_checks(self):
+        """{(bảng, check_name): DqCheck} của lần run gần nhất."""
+        return {(c.table_name.rsplit(".", 1)[-1], c.check_name): c for c in self.dq.records}
 
     def count(self, table):
         return self.spark.table(table).count()
@@ -66,6 +72,7 @@ def pipeline(spark, tmp_path_factory):
 
     p.load_bronze("customers_db", "customers", [
         {"customer_key": 1, "gender": "Male", "name": "An", "city": "hanoi", "updated_at": OLD},
+        {"customer_key": 1, "gender": "Male", "name": "An", "city": "old city", "updated_at": "2026-09-01T00:00:00"},  # DQ-02
         {"customer_key": 2, "gender": "Female", "name": "Binh", "city": "hue", "updated_at": OLD},
         {"customer_key": 3, "gender": "Male", "name": None, "updated_at": OLD},                 # DQ-01
     ], "oracle", ROUND1, "b1", first=True)
@@ -98,6 +105,7 @@ def pipeline(spark, tmp_path_factory):
     ], "csv", ROUND1, "b1", first=True)
 
     p.round1 = p.run("round1")
+    p.round1_dq = p.dq_checks()
     return p
 
 
@@ -132,6 +140,30 @@ def test_round1_initial_load(pipeline):
     rej = {r["k"]: r["dq_rule_ids"] for r in spark.table(rejects("sales"))
            .select(F.get_json_object("natural_key", "$.order_number").alias("k"), "dq_rule_ids").collect()}
     assert rej == {"102": "DQ-05", "103": "DQ-03"}
+
+
+def test_round1_dq_duplicate_and_completeness(pipeline):
+    dq = pipeline.round1_dq
+    assert not [k for k, c in dq.items() if c.status == FAIL]
+
+    # DQ-02: customer_key 1 có 2 phiên bản trong batch -> dedup loại 1 dòng, chỉ cảnh báo
+    dup = dq[("customers", "duplicate_in_batch")]
+    assert (dup.status, dup.rows_failed, dup.rows_checked) == (WARN, 1, 5)
+    assert '{\\"customer_key\\":1}' in dup.sample_failed_keys
+    assert dq[("sales", "duplicate_in_batch")].status == PASS
+
+    # Sau MERGE: khóa vừa ghi đều có trong Silver (DQ-08) và không trùng (DQ-02)
+    for t in ("customers", "stores", "products", "sales"):
+        assert dq[(t, "duplicate_pk_in_target")].status == PASS
+        assert dq[(t, "batch_keys_in_target")].status == PASS
+    assert dq[("sales", "batch_keys_in_target")].rows_checked == 3      # 3 dòng hợp lệ, 2 vào quarantine
+
+    # DQ-10: dữ liệu test không có country -> 100% NULL, vượt ngưỡng 5% -> WARN
+    country = dq[("customers", "null_ratio_country")]
+    assert (country.status, country.actual_value, country.rows_failed) == (WARN, "1.0", 4)
+    # 1/5 dòng sales NULL delivery_days (đơn Online csv chưa giao - PENDING) = 20% > 5% -> WARN
+    days = dq[("sales", "null_ratio_delivery_days")]
+    assert (days.status, days.rows_failed, days.rows_checked) == (WARN, 1, 5)
 
 
 def test_rerun_then_incremental_batch(pipeline):

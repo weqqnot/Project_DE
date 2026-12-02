@@ -1,4 +1,4 @@
-# Cấu hình tầng Gold (đọc bởi transform/gold_runner.py và DAG gold_serving).
+# Cấu hình tầng Gold (đọc bởi serving/gold_runner.py và DAG gold_serving).
 # Thiết kế cột theo các sheet *_gold trong oracle_lakehouse_table_structures.xlsx.
 #
 # write_mode:
@@ -6,6 +6,13 @@
 #   merge     -> chỉ xử lý phần mới theo watermark_column rồi MERGE theo primary_key (fact)
 # sources: bảng đầu vào dạng <namespace>.<bảng>, ghi vào audit.etl_run_log.source_object
 # depends_on: thứ tự chạy trong DAG (bảng phụ thuộc lỗi -> bảng sau không chạy)
+#
+# Data Quality (ghi audit.dq_check_results):
+#   primary_key        -> DQ-02 không trùng khóa
+#   reconcile_with     -> DQ-08 đối soát số dòng với bảng Silver nguồn
+#   reconcile_by       -> đối soát theo từng nhóm (vd từng nguồn)
+#   reconcile_sum      -> đối soát thêm tổng các cột
+#   reconcile_severity -> ERROR (mặc định) | BLOCKER
 
 defaults:
   catalog: lakehouse
@@ -16,16 +23,21 @@ defaults:
 tables:
   - name: dim_date
     sources: [silver.sales, silver.stores]
+    primary_key: date_key
     enabled: true
 
   - name: dim_products
     sources: [silver.products]
     primary_key: product_id
+    reconcile_with: silver.products
+    reconcile_by: [_source_system]
     enabled: true
 
   - name: dim_stores
     sources: [silver.stores]
     primary_key: store_id
+    reconcile_with: silver.stores
+    reconcile_by: [_source_system]
     enabled: true
 
   - name: fact_sales
@@ -33,6 +45,10 @@ tables:
     primary_key: sales_line_id
     write_mode: merge
     watermark_column: _silver_updated_at
+    reconcile_with: silver.sales
+    reconcile_by: [_source_system]
+    reconcile_sum: [quantity]
+    reconcile_severity: BLOCKER
     depends_on: [dim_date, dim_products, dim_stores]
     enabled: true
 
@@ -40,6 +56,8 @@ tables:
   - name: dim_customers
     sources: [silver.customers, gold.fact_sales]
     primary_key: customer_id
+    reconcile_with: silver.customers
+    reconcile_by: [_source_system]
     vip_top_pct: 0.10    # VIP = top 10% doanh thu trọn đời trong số khách đã mua của cùng nguồn
     depends_on: [fact_sales]
     enabled: true

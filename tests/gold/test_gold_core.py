@@ -12,6 +12,7 @@ import pytest
 from pyspark.sql import functions as F
 
 from common.config_loader import load_table_configs
+from common.dq_audit import BLOCKER, FAIL, PASS, DataQualityError, DqAuditLogger
 from common.run_audit import RunAuditLogger, RunContext
 from serving.gold_runner import DEFAULT_CONFIG_PATH, JOBS
 from transform.silver_ddl import ensure_silver_table
@@ -39,10 +40,14 @@ class Gold:
         self.cfgs = {c["name"]: {**c, "catalog": CATALOG} for c in load_table_configs(DEFAULT_CONFIG_PATH)}
 
     def run(self, *names, batch="run1"):
-        run_log = RunAuditLogger(RunContext(batch_id=f"uuid-{batch}", batch_code=batch, job_name="gold_test"))
+        ctx = RunContext(batch_id=f"uuid-{batch}", batch_code=batch, job_name="gold_test")
+        self.run_log, self.dq = RunAuditLogger(ctx), DqAuditLogger(ctx, CATALOG)
         for name in names or self.cfgs:
-            JOBS[name](self.spark, self.cfgs[name]).run(run_log)
-        return {r.target_table.rsplit(".", 1)[-1]: r for r in run_log.records}
+            JOBS[name](self.spark, self.cfgs[name]).run(self.run_log, self.dq)
+        return {r.target_table.rsplit(".", 1)[-1]: r for r in self.run_log.records}
+
+    def dq_checks(self):
+        return {(c.table_name.rsplit(".", 1)[-1], c.check_name): c for c in self.dq.records}
 
     def rows(self, table, key):
         return {r[key]: r for r in self.spark.table(gold(table)).collect()}
@@ -105,6 +110,7 @@ def core(spark, tmp_path_factory):
 
     g = Gold(spark)
     g.round1 = g.run()
+    g.round1_dq = g.dq_checks()
     return g
 
 
@@ -114,6 +120,18 @@ def test_round1_statuses_and_order(core):
     assert core.round1["fact_sales"].rows_read == 8
     assert core.round1["fact_sales"].watermark_from is None
     assert all(r.snapshot_id is not None for r in core.round1.values())
+
+
+def test_round1_dq_checks(core):
+    dq = core.round1_dq
+    assert {c.status for c in dq.values()} == {PASS}
+    for t in ("dim_date", "dim_products", "dim_stores", "fact_sales", "dim_customers"):
+        assert (t, "duplicate_pk") in dq
+    for t in ("dim_products", "dim_stores", "dim_customers"):
+        assert dq[(t, "reconcile_rows")].rows_checked == 2               # đối soát theo 2 nguồn oracle / csv
+    rows, qty = dq[("fact_sales", "reconcile_rows")], dq[("fact_sales", "reconcile_sum_quantity")]
+    assert (rows.actual_value, rows.expected_value, rows.severity) == ("8", "8", BLOCKER)
+    assert qty.actual_value == qty.expected_value == "18"
 
 
 def test_dim_date_covers_full_years(core):
@@ -196,3 +214,18 @@ def test_fact_incremental_keeps_snapshot_price(core, spark, tmp_path):
 
     # Chạy lại khi Silver không có gì mới -> SKIPPED
     assert core.run("fact_sales", batch="run3")["fact_sales"].status == "SKIPPED"
+
+
+def test_fact_reconcile_blocker_when_gold_drifts(core, spark):
+    """DQ-08: fact lệch Silver (mất 1 dòng) -> check chạy cả khi SKIPPED, FAIL mức BLOCKER, task FAILED."""
+    spark.sql(f"DELETE FROM {gold('fact_sales')} WHERE sales_line_id = 'L2'")
+
+    with pytest.raises(DataQualityError):
+        core.run("fact_sales", batch="run4")
+
+    record = core.run_log.records[-1]
+    assert (record.status, record.rows_read) == ("FAILED", 0)          # không có dữ liệu mới nhưng vẫn FAILED
+    rows, qty = core.dq_checks()[("fact_sales", "reconcile_rows")], core.dq_checks()[("fact_sales", "reconcile_sum_quantity")]
+    assert (rows.status, rows.severity, rows.variance_value) == (FAIL, BLOCKER, -1.0)
+    assert rows.sample_failed_keys == '["oracle"]'
+    assert (qty.status, qty.variance_value) == (FAIL, -3.0)            # L2 có quantity 3

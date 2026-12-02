@@ -49,6 +49,7 @@ Ký hiệu: ✅ đã xử lý · ⚠️ còn tồn đọng / cần lưu ý
 | 20 | `docker compose down -v` để "xoá dữ liệu" | **Không dùng** — xoá cả volume Postgres = mất metadata Airflow/Superset/Iceberg catalog. Dừng stack: `docker compose stop`; xoá dữ liệu: `DELETE FROM` (xem [lenh-van-hanh-giam-sat.md](lenh-van-hanh-giam-sat.md) mục 4) |
 | 23 | `airflow tasks test <dag> <task> <execution_date>` báo `Dependencies not met ... 'Execution Date' FAILED` | Execution date đang ở tương lai (vd 15:30 khi mới 15:16 UTC) → truyền mốc thời gian trong quá khứ |
 | 24 | Trino: `SELECT ... "partition" FROM iceberg.gold."fact_sales$files"` báo `Column 'partition' cannot be resolved` | Bản Trino đang dùng không có cột này ở bảng `$files` → dùng `"<bảng>$partitions"` (`file_count`, `record_count` theo partition) |
+| 27 | Task chạy "105 phút" dù việc thật ~3 phút (`gold_fact_sales`, 30/11): executor không nhận task nào, log mọi container (scheduler, spark-master) **trống trơn** cùng khoảng 09:00–10:43 | **Laptop vào Modern Standby** (Event Log `Kernel-Power 506/507`: 08:56 → 10:43) → WSL/Docker bị đóng băng, Airflow vẫn tính thời gian. Kiểm tra: `Get-WinEvent -FilterHashtable @{LogName='System'; Id=506,507}`. Khi chạy job dài: tắt sleep (Power settings) hoặc cắm sạc + không gập máy; job sát `execution_timeout` có thể bị kill sau khi máy thức dậy |
 
 ## E. Lỗi khi làm tầng Gold (29/11)
 
