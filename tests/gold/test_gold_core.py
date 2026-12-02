@@ -216,6 +216,31 @@ def test_fact_incremental_keeps_snapshot_price(core, spark, tmp_path):
     assert core.run("fact_sales", batch="run3")["fact_sales"].status == "SKIPPED"
 
 
+def test_dims_upsert_write_only_changes(core, spark):
+    """write_mode upsert: dim chỉ MERGE dòng mới / thay đổi; không đổi -> SKIPPED, không sinh snapshot.
+    Sau test BR-05: giá p1 đổi (dim_products 1 dòng); c2 thêm đơn L9 thành VIP, c1 tụt xuống REPEAT (2 dòng)."""
+    dims = ("dim_date", "dim_products", "dim_stores", "dim_customers")
+    snapshots = {t: spark.sql(f"SELECT count(*) FROM {gold(t)}.snapshots").first()[0] for t in dims}
+    before = core.rows("dim_customers", "customer_id")
+
+    runs = core.run(*dims, batch="run_dims")
+    assert {t: (r.status, r.rows_written) for t, r in runs.items()} == {
+        "dim_date": ("SKIPPED", 0), "dim_stores": ("SKIPPED", 0),
+        "dim_products": ("SUCCESS", 1), "dim_customers": ("SUCCESS", 2),
+    }
+    assert runs["dim_customers"].rows_read == 6                         # vẫn tính đủ 6 khách, chỉ ghi 2
+    after_snapshots = {t: spark.sql(f"SELECT count(*) FROM {gold(t)}.snapshots").first()[0] for t in dims}
+    assert after_snapshots["dim_date"] == snapshots["dim_date"]          # SKIPPED -> không có snapshot mới
+    assert after_snapshots["dim_stores"] == snapshots["dim_stores"]
+
+    after = core.rows("dim_customers", "customer_id")
+    assert (after["c2"]["customer_segment"], after["c1"]["customer_segment"]) == ("VIP", "REPEAT")
+    assert after["c3"]["_gold_loaded_at"] == before["c3"]["_gold_loaded_at"]   # dòng không đổi không bị ghi lại
+    assert after["c2"]["_gold_loaded_at"] > before["c2"]["_gold_loaded_at"]
+    assert core.rows("dim_products", "product_id")["p1"]["unit_price_usd"] == Decimal("999.00")
+    assert {c.status for c in core.dq.records} == {PASS}                 # đối soát vẫn khớp Silver
+
+
 def test_fact_reconcile_blocker_when_gold_drifts(core, spark):
     """DQ-08: fact lệch Silver (mất 1 dòng) -> check chạy cả khi SKIPPED, FAIL mức BLOCKER, task FAILED."""
     spark.sql(f"DELETE FROM {gold('fact_sales')} WHERE sales_line_id = 'L2'")

@@ -142,6 +142,31 @@ TBLPROPERTIES (
 }
 
 
+# merge-on-read: MERGE vài dòng chỉ ghi delete file + dòng mới, không viết lại cả file dữ liệu (copy-on-write).
+# Đồng bộ mỗi lần ensure (chỉ ALTER khi khác) để áp dụng cả cho bảng đã tạo trước đó.
+MERGE_ON_READ = {
+    "write.merge.mode": "merge-on-read",
+    "write.update.mode": "merge-on-read",
+    "write.delete.mode": "merge-on-read",
+}
+TABLE_PROPERTIES: dict[str, dict[str, str]] = {
+    "dim_date": MERGE_ON_READ,
+    "dim_products": MERGE_ON_READ,
+    "dim_stores": MERGE_ON_READ,
+    "dim_customers": MERGE_ON_READ,
+    "fact_sales": MERGE_ON_READ,
+}
+
+
+def _sync_properties(spark: SparkSession, full_table: str, props: dict[str, str]) -> None:
+    current = {r["key"]: r["value"] for r in spark.sql(f"SHOW TBLPROPERTIES {full_table}").collect()}
+    changed = {k: v for k, v in props.items() if current.get(k) != v}
+    if changed:
+        pairs = ", ".join(f"'{k}' = '{v}'" for k, v in changed.items())
+        spark.sql(f"ALTER TABLE {full_table} SET TBLPROPERTIES ({pairs})")
+        logger.info(f"Cập nhật TBLPROPERTIES {full_table}: {changed}")
+
+
 def get_gold_ddl(table_name: str, catalog: str = "lakehouse", namespace: str = "gold") -> str:
     if table_name not in GOLD_DDL_TEMPLATES:
         raise KeyError(f"Chưa định nghĩa DDL cho bảng Gold '{table_name}'")
@@ -152,6 +177,7 @@ def ensure_gold_table(spark: SparkSession, table_name: str, catalog: str = "lake
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {catalog}.{namespace}")
     spark.sql(get_gold_ddl(table_name, catalog=catalog, namespace=namespace))
     full_table = f"{catalog}.{namespace}.{table_name}"
+    _sync_properties(spark, full_table, TABLE_PROPERTIES.get(table_name, {}))
     logger.info(f"Bảng Gold {full_table} có tồn tại")
     return full_table
 

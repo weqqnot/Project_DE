@@ -72,7 +72,7 @@ AIRFLOW_ALERT_SMTP_FROM=namiker2k4@gmail.com
 
 Lưu `.env`. Địa chỉ **nhận** lấy từ `AIRFLOW_ALERT_EMAIL_TO` trong khối `x-airflow-common.environment` của `docker-compose.yml`. Bản hướng dẫn này dùng cùng địa chỉ Gmail cho cả người gửi và người nhận. App Password sẽ nhập vào Airflow ở bước 5. Giữ `.env` ngoài Git. [Google — Thông số Gmail SMTP](https://support.google.com/mail/answer/7104828) · [Airflow 2.9.3 — Email Configuration](https://airflow.apache.org/docs/apache-airflow/2.9.3/howto/email-config.html)
 
-Hãy dùng cấu hình lab sẵn trong `.env.example` cho lượt dựng đầu tiên. Các mật khẩu MinIO và Oracle đang được tham chiếu thêm trong cấu hình Spark và Trino. Nếu nhóm cấp giá trị khác, cập nhật các file liên quan trước lần khởi động đầu tiên. [README — Đồng bộ thông tin kết nối](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone)
+Hãy dùng cấu hình lab sẵn trong `.env.example` cho lượt dựng đầu tiên. Mọi mật khẩu chỉ khai báo trong `.env`; Spark và Trino đọc lại từ biến môi trường nên không cần sửa file nào khác. [README — Đồng bộ thông tin kết nối](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone)
 
 ## 4. Khởi động hạ tầng và đăng nhập Airflow
 

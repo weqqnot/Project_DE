@@ -12,8 +12,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from common.bronze_schema import (add_bronze_metadata, cast_failure_aggs, conform_to_schema, extract_cast_failures,
-                                  load_bronze_schema)
+from ingestion.bronze_schema import add_bronze_metadata, cast_failure_aggs, conform_to_schema, extract_cast_failures, load_bronze_schema
 from common.config_loader import load_table_configs
 from common.iceberg_writer import latest_snapshot_id, write_bronze
 from common.logger import get_logger
@@ -24,6 +23,7 @@ from common.watermark import build_incremental_predicate, get_last_watermark
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "bronze_tables.yaml"
 JDBC_DRIVER = "oracle.jdbc.OracleDriver"
 SOURCE_SYSTEM = "oracle"
+LOAD_MODES = ("full", "incremental")
 # Ép định dạng ngày/giờ cho session Oracle JDBC để khớp với watermark.py (tránh lỗi ORA-01843)
 JDBC_SESSION_INIT = (
     "ALTER SESSION SET "
@@ -32,6 +32,20 @@ JDBC_SESSION_INIT = (
 )
 
 logger = get_logger("oracle_ingestor")
+
+
+def validate_configs(configs: list[dict]) -> None:
+    """Kiểm tra YAML trước khi mở Spark: báo hết lỗi một lần, có lỗi thì không chạy bảng nào.
+    load_mode thiếu hoặc gõ sai mà vẫn chạy sẽ ghi đè bảng Bronze."""
+    errors = []
+    for cfg in configs:
+        name, mode = cfg.get("name"), cfg.get("load_mode")
+        if mode not in LOAD_MODES:
+            errors.append(f"{name}: load_mode phải là {' | '.join(LOAD_MODES)}, đang là {mode!r}")
+        elif mode == "incremental" and not cfg.get("watermark_column"):
+            errors.append(f"{name}: incremental cần watermark_column")
+    if errors:
+        raise ValueError("Cấu hình bảng Oracle sai: " + "; ".join(errors))
 
 
 def build_jdbc_options() -> dict[str, str]:
@@ -63,7 +77,7 @@ def read_bound(spark: SparkSession, jdbc_opts: dict[str, str], dbtable: str, col
 def read_from_oracle(spark: SparkSession, table_cfg: dict, jdbc_opts: dict[str, str]) -> tuple[DataFrame, object]:
     """Đọc dữ liệu thô từ Oracle (chưa ép kiểu, chưa gắn metadata) kèm watermark trước khi nạp."""
     source_table = table_cfg["source_table"]
-    load_mode = table_cfg.get("load_mode", "full")
+    load_mode = table_cfg["load_mode"]
 
     # Nếu nạp incremental: lấy watermark cũ và đẩy điều kiện WHERE xuống Oracle lọc trước
     last_watermark = None
@@ -106,7 +120,7 @@ def run_table(spark: SparkSession, table_cfg: dict, jdbc_opts: dict[str, str], c
     """Ingest 1 bảng: đọc Oracle, đếm dòng/watermark/lỗi ép kiểu, chuẩn hóa schema, ghi Iceberg, lưu snapshot."""
     name = table_cfg["name"]
     namespace = table_cfg["namespace"]
-    load_mode = table_cfg.get("load_mode", "full")
+    load_mode = table_cfg["load_mode"]
     schema = load_bronze_schema(table_cfg["entity"])
     started = time.time()
     logger.info(f"[{name}] Bat dau ingest (mode={load_mode})")
@@ -174,6 +188,7 @@ def main() -> None:
         logger.info("Không tìm thấy bảng trong scr/config")
         return
 
+    validate_configs(table_configs)
     jdbc_opts = build_jdbc_options()
     spark = get_spark_session(app_name="oracle_bronze_ingestor")
 
@@ -185,7 +200,7 @@ def main() -> None:
                     target_table=f"lakehouse.{table_cfg['namespace']}.{table_cfg['name']}",
                     source_system=SOURCE_SYSTEM,
                     source_object=f"{table_cfg.get('schema', '').upper()}.{table_cfg['source_table']}",
-                    load_mode=table_cfg.get("load_mode", "full"),
+                    load_mode=table_cfg["load_mode"],
                 ) as record:
                     run_table(spark, table_cfg, jdbc_opts, ctx, record)
             except Exception:

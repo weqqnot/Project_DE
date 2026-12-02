@@ -17,8 +17,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from common.bronze_schema import (add_bronze_metadata, cast_failure_aggs, conform_to_schema, extract_cast_failures,
-                                  load_bronze_schema)
+from ingestion.bronze_schema import add_bronze_metadata, cast_failure_aggs, conform_to_schema, extract_cast_failures, load_bronze_schema
 from common.config_loader import load_table_configs
 from common.iceberg_writer import latest_snapshot_id, write_bronze
 from common.logger import get_logger

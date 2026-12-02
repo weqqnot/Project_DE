@@ -28,7 +28,7 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 | `infrastructure/trino/etc/config.properties` | `trino` | Cấu hình coordinator/port của Trino. |
 | `infrastructure/trino/etc/catalog/iceberg.properties` | `trino` | Catalog Iceberg — nối tới `iceberg-rest` + MinIO. |
 | `infrastructure/trino/etc/catalog/oracle.properties` | `trino` | Catalog Oracle — cho phép Trino query thẳng Oracle XE. |
-| `infrastructure/spark/conf/spark-defaults.conf` | `spark-master`, `spark-worker` | Khai báo package Iceberg/S3 và thông tin catalog cho Spark. |
+| `infrastructure/spark/conf/spark-defaults.conf` | `airflow-*` (driver `spark-submit`) | Khai báo package Iceberg/S3 và thông tin catalog cho Spark. Credential MinIO lấy từ env `AWS_*`, không ghi trong file. |
 | `infrastructure/spark/Dockerfile` | `spark-master`, `spark-worker` | Build thêm Python 3.12 (từ source) vào image `apache/spark:3.5.5` — khớp version với driver Airflow, tránh lỗi `PYTHON_VERSION_MISMATCH`. |
 | `infrastructure/airflow/Dockerfile` | `airflow-init`, `airflow-webserver`, `airflow-scheduler` | Build thêm JDK 17 + pin version `pyspark`/`apache-airflow-providers-apache-spark` vào image `apache/airflow:2.9.3`, cần để `spark-submit` chạy được từ container Airflow. |
 | `infrastructure/superset/superset_config.py` | `superset-init`, `superset` | File config Superset, mount vào `/app/pythonpath` nên được tự nạp. |

@@ -8,9 +8,13 @@ volumes:
   postgres_data:
   superset_home:
   airflow_ivy:
-    # cache jar Spark (spark.jars.ivy) cho spark-submit chay trong Airflow
 
-    # Khoi cau hinh dung chung
+    # Khởi tạo cấu hình chung
+x-s3-env: &s3-env
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+  AWS_REGION: us-east-1
+
 x-spark-common: &spark-common
   build: ./infrastructure/spark
   image: lakehouse-spark:3.5.5
@@ -23,11 +27,10 @@ x-airflow-common: &airflow-common
   image: lakehouse-airflow:2.9.3
   user: "50000:0"
   environment:
+    <<: *s3-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py
-    AIRFLOW_DB_USER: airflow
     AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
-    AIRFLOW_DB: airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
@@ -45,7 +48,7 @@ x-airflow-common: &airflow-common
     SPARK_CONF_DIR: /opt/spark/conf
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
-    AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
+    AIRFLOW__WEBSERVER__WORKERS: 2
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
     - ./infrastructure/airflow/dags:/opt/airflow/dags
@@ -65,11 +68,7 @@ x-superset-common: &superset-common
   image: lakehouse-superset:3.1.0
   environment:
     SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
-    DATABASE_USER: superset
-    DATABASE_PASSWORD: ${SUPERSET_DB_PASSWORD}
-    DATABASE_HOST: postgres
-    DATABASE_PORT: 5432
-    DATABASE_DB: superset
+    SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
   volumes:
     - ./infrastructure/superset:/app/pythonpath # superset_config.py tu dong duoc nap tu day
     - superset_home:/app/superset_home
@@ -101,9 +100,8 @@ services:
       - lakehouse_net
 
   # MinIO — S3-compatible object storage cho Iceberg warehouse
-  # Image Bitnami: bundle san ca mc client, tu tao bucket qua MINIO_DEFAULT_BUCKETS
   minio:
-    image: bitnamilegacy/minio:2025.5.24-debian-12-r5
+    image: bitnamilegacy/minio:2025.4.22-debian-12-r2
     container_name: minio
     restart: unless-stopped
     environment:
@@ -133,14 +131,9 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      AIRFLOW_DB: airflow
-      AIRFLOW_DB_USER: airflow
+      # Gia tri lay tu .env; truyen vao container de init/01-init-databases.sh dung khi CREATE USER airflow/superset/iceberg
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
-      SUPERSET_DB: superset
-      SUPERSET_DB_USER: superset
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
-      ICEBERG_CATALOG_DB: iceberg_catalog
-      ICEBERG_CATALOG_DB_USER: iceberg
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
       - "5432:5432"
@@ -166,25 +159,16 @@ services:
       minio:
         condition: service_healthy
     environment:
-      CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
+      <<: *s3-env
       CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog
       CATALOG_JDBC_USER: iceberg
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
-      # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
       CATALOG_WAREHOUSE: s3://warehouse/
-      # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
-      # Địa chỉ gọi sang dịch vụ MinIO qua mạng Docker nội bộ
       CATALOG_S3_ENDPOINT: http://minio:9000
-      # Bắt buộc bật path-style access cho các Object Storage tương thích S3 như MinIO
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
-      # Thông tin chứng thực khớp với tài khoản MinIO
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      AWS_REGION: us-east-1
     ports:
       - "8181:8181"
-    # Image khong co curl/wget -> dung bash /dev/tcp goi GET /v1/config, healthy khi tra ve HTTP 200
     healthcheck:
       test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8181 && printf 'GET /v1/config HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '" ]
       interval: 10s
@@ -202,8 +186,6 @@ services:
     ports:
       - "7077:7077"
       - "8080:8080"
-    volumes:
-      - ./infrastructure/spark/conf:/opt/spark/conf
 
   spark-worker:
     <<: *spark-common
@@ -212,12 +194,11 @@ services:
       - spark-master
     command: [ "/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "--cores", "2", "--memory", "2G", "spark://spark-master:7077" ]
     environment:
-      # Moi executor copy jar vao /opt/spark/work/<app>; tu xoa thu muc cua app da ket thuc qua 1 ngay
+      <<: *s3-env
       SPARK_WORKER_OPTS: "-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.appDataTtl=86400"
     ports:
       - "8081:8081"
     volumes:
-      - ./infrastructure/spark/conf:/opt/spark/conf
       - ./data:/opt/airflow/data:ro
 
   # Trino — query engine, federation Iceberg / Postgres / Oracle
@@ -228,6 +209,10 @@ services:
     depends_on:
       iceberg-rest:
         condition: service_healthy
+    environment:
+      <<: *s3-env
+      ORACLE_APP_USER: ${ORACLE_APP_USER}
+      ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     ports:
       - "8082:8080"
     volumes:

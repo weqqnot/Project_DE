@@ -25,8 +25,9 @@ EOSQL
 EOSQL
 }
 
-create_user_and_database "$AIRFLOW_DB" "$AIRFLOW_DB_USER" "$AIRFLOW_DB_PASSWORD"
-create_user_and_database "$SUPERSET_DB" "$SUPERSET_DB_USER" "$SUPERSET_DB_PASSWORD"
-create_user_and_database "$ICEBERG_CATALOG_DB" "$ICEBERG_CATALOG_DB_USER" "$ICEBERG_CATALOG_DB_PASSWORD"
+#                        database         user      password
+create_user_and_database airflow          airflow   "$AIRFLOW_DB_PASSWORD"
+create_user_and_database superset         superset  "$SUPERSET_DB_PASSWORD"
+create_user_and_database iceberg_catalog  iceberg   "$ICEBERG_CATALOG_DB_PASSWORD"
 
-echo "Da tao xong database: $AIRFLOW_DB, $SUPERSET_DB, $ICEBERG_CATALOG_DB"
+echo "Da tao xong database: airflow, superset, iceberg_catalog"

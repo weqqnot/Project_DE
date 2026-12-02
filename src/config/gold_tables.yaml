@@ -2,8 +2,9 @@
 # Thiết kế cột theo các sheet *_gold trong oracle_lakehouse_table_structures.xlsx.
 #
 # write_mode:
-#   overwrite -> build lại toàn bộ bảng mỗi lần chạy, ghi đè trong 1 snapshot (dim nhỏ / có cột tính theo ngày chạy)
+#   upsert    -> tính lại toàn bộ bảng nhưng chỉ MERGE dòng mới / thay đổi theo primary_key; không đổi -> SKIPPED (dim)
 #   merge     -> chỉ xử lý phần mới theo watermark_column rồi MERGE theo primary_key (fact)
+#   overwrite -> ghi đè cả bảng trong 1 snapshot
 # sources: bảng đầu vào dạng <namespace>.<bảng>, ghi vào audit.etl_run_log.source_object
 # depends_on: thứ tự chạy trong DAG (bảng phụ thuộc lỗi -> bảng sau không chạy)
 #
@@ -17,7 +18,7 @@
 defaults:
   catalog: lakehouse
   target_space: gold
-  write_mode: overwrite
+  write_mode: upsert
   depends_on: []
 
 tables:

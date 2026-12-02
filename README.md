@@ -29,10 +29,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 Điền thông tin của môi trường lab trong `.env` và giữ tệp này ngoài Git. Airflow mặc định kết nối Oracle Docker tại `oracle-db:1521/XEPDB1`. Dữ liệu Oracle nằm trong volume của máy đang chạy. Clone mới cần nạp bốn bảng nguồn trước khi chạy DAG nghiệp vụ. Đặt CSV theo nhóm bảng dưới `data/customers`, `data/products`, `data/stores` và `data/sales`.
 
-> Nếu bạn đổi `MINIO_ROOT_PASSWORD` hoặc `ORACLE_APP_USER_PASSWORD`, phải sửa thêm các file sau cho khớp (các file này không tự đọc `.env`):
-> - `infrastructure/trino/etc/catalog/iceberg.properties`
-> - `infrastructure/trino/etc/catalog/oracle.properties`
-> - `infrastructure/spark/conf/spark-defaults.conf`
+> Mọi password chỉ khai báo trong `.env`. Spark và Trino không còn hardcode credential: MinIO đi qua khối `x-s3-env` (`AWS_*`) trong `docker-compose.yml`, catalog Trino đọc bằng `${ENV:...}`. Đổi password xong chỉ cần `docker compose up -d` để recreate container.
 
 > **Riêng `SUPERSET_DB_PASSWORD` — không được chứa ký tự `@ : / ? #`...** Password này bị nhúng vào connection string nội bộ của Superset; Superset/Alembic tự ghép lại chuỗi này ở nhiều điểm mà không có cách override từ bên ngoài, nên ký tự URL-reserved sẽ làm vỡ kết nối tới Postgres (chi tiết xem [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) mục 2). `AIRFLOW_DB_PASSWORD` không bị giới hạn này (đã tự xử lý qua script `render_db_conn.py`).
 

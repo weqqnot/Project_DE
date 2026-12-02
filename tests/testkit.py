@@ -17,7 +17,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import StructType
 
-from common.bronze_schema import METADATA_COLUMNS, load_bronze_schema
+from ingestion.bronze_schema import METADATA_COLUMNS, load_bronze_schema
 
 CATALOG = "test_lh"
 ICEBERG_VERSION = "1.6.1"
