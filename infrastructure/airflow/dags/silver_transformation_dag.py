@@ -4,7 +4,7 @@ from airflow import DAG
 from airflow.datasets import Dataset
 from airflow.operators.empty import EmptyOperator
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
-
+from pipeline_alerts import notify_failure, notify_success
 from common.config_loader import load_table_configs  # PYTHONPATH=/opt/airflow/src (docker-compose)
 
 SRC_DIR = "/opt/airflow/src"
@@ -38,6 +38,8 @@ with DAG(
         "retry_delay": timedelta(minutes=5),
         "execution_timeout": timedelta(hours=3),
     },
+    on_success_callback=notify_success,
+    on_failure_callback=notify_failure,
 ) as dag:
     configs = load_table_configs(SILVER_CONFIG)  # chỉ gồm bảng enabled
 
