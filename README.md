@@ -2,6 +2,8 @@
 
 Airflow điều phối, Spark xử lý, Iceberg quản lý bảng, MinIO giữ tệp và Trino chạy SQL. Superset SQL Lab là nơi người dùng gửi và lưu câu truy vấn.
 
+Nếu dựng từ đầu, mở [hướng dẫn dựng và nghiệm thu trên Windows](docs/dung-may-moi.md). Mỗi bước có kết quả để đối chiếu.
+
 ```mermaid
 flowchart LR
     Source[Oracle và CSV] --> Spark
@@ -40,10 +42,12 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 ```powershell
 docker compose config --quiet
-docker compose up -d
+docker compose up -d --build oracle-db spark-worker trino airflow-scheduler airflow-webserver superset mailpit
 ```
 
 Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải image và thư viện Spark. Cache thư viện được giữ trong volume `airflow_ivy`. Khi stack sẵn sàng, các dịch vụ dài hạn ở trạng thái `Up`, còn `airflow-init` và `superset-init` kết thúc với mã `0`.
+
+Lệnh trên bật luồng pipeline, SQL Lab và Mailpit. Nếu cần lịch báo cáo định kỳ, làm theo mục Superset Reports trong [hướng dẫn Windows](docs/dung-may-moi.md#9-bật-superset-reports-nếu-demo-có-báo-cáo-định-kỳ).
 
 ```powershell
 docker compose ps -a
@@ -90,6 +94,6 @@ project-de/
 
 ## 6. Tài liệu chi tiết
 
-- [Dựng Project DE trên máy Windows mới](docs/dung-may-moi.md) — từ cài Docker đến chạy pipeline và nhận thông báo Gmail.
+- [Dựng và nghiệm thu Project DE trên Windows](docs/dung-may-moi.md) — kiểm tra kết nối, nạp hai nguồn, chạy lại và đối chiếu kết quả.
 - [docs/docker-compose-guide.md](docs/docker-compose-guide.md) — ý nghĩa các trường cấu hình (`environment`, `depends_on`, `healthcheck`...) và vai trò từng service trong `docker-compose.yml`.
 - [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) — hướng dẫn chạy từng bước, bảng truy cập đầy đủ, cách dừng/xoá, lỗi thường gặp.
