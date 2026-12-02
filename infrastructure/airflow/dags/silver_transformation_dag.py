@@ -37,6 +37,7 @@ with DAG(
         "retries": 1,
         "retry_delay": timedelta(minutes=5),
         "execution_timeout": timedelta(hours=3),
+        "sla": timedelta(minutes=45),
         "on_failure_callback": notify_task_failure,
     },
     sla_miss_callback=notify_sla_miss,

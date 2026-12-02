@@ -41,7 +41,7 @@ accuracy_reconcil AS (
         ) AS pass_rate_pct
     FROM audit.etl_run_log
     WHERE started_at >= CURRENT_TIMESTAMP - INTERVAL '30' DAY
-      AND status != 'SKIPPED'
+      AND status = 'SUCCESS'
 )
 SELECT * FROM dq_checks
 UNION ALL

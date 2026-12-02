@@ -78,16 +78,16 @@ def _infer_rule_type(rule_code: str, rule_name: str) -> str:
     """
     code = (rule_code or "").upper()
     lower = (rule_name or "").lower()
-    if code == "DQ-01" or "null" in lower:
+    if code in ("DQ-01", "DQ-10") or "null" in lower:
         return "COMPLETENESS"
+    if code == "DQ-02" or "unique" in lower or "duplicate" in lower or "trùng" in lower:
+        return "UNIQUENESS"
     if code == "DQ-05" or "not found in" in lower or "foreign" in lower:
         return "REFERENTIAL_INTEGRITY"
+    if code == "DQ-08" or "accuracy" in lower or "reconcil" in lower or "khớp" in lower:
+        return "ACCURACY"
     if code == "DQ-09" or "differ" in lower or "consistent" in lower:
         return "CONSISTENCY"
-    if "unique" in lower or "duplicate" in lower:
-        return "UNIQUENESS"
-    if "accuracy" in lower or "reconcil" in lower:
-        return "ACCURACY"
     if code in ("DQ-03", "DQ-04", "DQ-06", "F03") or any(
         k in lower for k in ("range", "between", "format", "regex", "pattern", "<", ">", "encoding")
     ):

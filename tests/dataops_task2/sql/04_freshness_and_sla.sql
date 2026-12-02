@@ -14,11 +14,12 @@ WITH latest_table_update AS (
         ended_at,
         at_timezone(ended_at, 'Asia/Ho_Chi_Minh') AS last_updated_vn,
         DATE_DIFF('minute', ended_at, CURRENT_TIMESTAMP) AS freshness_age_minutes,
-        -- SLA target (giây): Bronze <= 1800s (30m), Silver <= 10800s (3h), Gold <= 7200s (2h)
+        -- SLA Runtime target (giây) cho luồng incremental:
+        -- Bronze <= 1800s (30m), Silver <= 2700s (45m), Gold <= 2700s (45m)
         CASE
             WHEN target_table LIKE '%.bronze.%' THEN 1800
-            WHEN target_table LIKE '%.silver.%' THEN 10800
-            ELSE 7200
+            WHEN target_table LIKE '%.silver.%' THEN 2700
+            ELSE 2700
         END AS sla_target_sec,
         ROW_NUMBER() OVER (
             PARTITION BY target_table

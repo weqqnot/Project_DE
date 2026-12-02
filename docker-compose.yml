@@ -305,3 +305,45 @@ services:
         condition: service_completed_successfully
     ports:
       - "8088:8088"
+
+  # Redis — message broker cho Superset Alerts & Reports (Luong 3)
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    networks:
+      - lakehouse_net
+
+  # Superset Celery Worker & Beat (Luong 3)
+  superset-worker:
+    <<: *superset-common
+    container_name: superset-worker
+    restart: unless-stopped
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    command: ["celery", "--app=superset.tasks.celery_app:app", "worker", "-O", "fair", "-c", "2"]
+
+  superset-beat:
+    <<: *superset-common
+    container_name: superset-beat
+    restart: unless-stopped
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    command: ["celery", "--app=superset.tasks.celery_app:app", "beat", "--pidfile=/tmp/celerybeat.pid", "-s", "/tmp/celerybeat-schedule"]
+
+  # Mailpit — SMTP server & Web UI xem email báo cáo / cảnh báo local
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    restart: unless-stopped
+    networks:
+      - lakehouse_net
+    ports:
+      - "8025:8025" # Web UI: http://localhost:8025
+      - "1025:1025" # SMTP: mailpit:1025

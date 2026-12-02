@@ -36,6 +36,7 @@ with DAG(
         conn_id="spark_default",
         deploy_mode="client",
         application_args=RUN_CONTEXT_ARGS,
+        sla=timedelta(minutes=30),
         outlets=[BRONZE_ORACLE],
     )
 
@@ -45,5 +46,6 @@ with DAG(
         conn_id="spark_default",
         deploy_mode="client",
         application_args=RUN_CONTEXT_ARGS,
+        sla=timedelta(minutes=15),
         outlets=[BRONZE_CSV],
     )
