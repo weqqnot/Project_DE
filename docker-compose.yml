@@ -29,10 +29,19 @@ x-airflow-common: &airflow-common
     AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
     AIRFLOW_DB: airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:-}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     PYTHONPATH: /opt/airflow/src
+    AIRFLOW_ALERT_EMAIL_TO: "namiker2k4@gmail.com"
+    AIRFLOW__EMAIL__EMAIL_BACKEND: "airflow.utils.email.send_email_smtp"
+    AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
+    AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
+    AIRFLOW__SMTP__SMTP_PORT: "${AIRFLOW_ALERT_SMTP_PORT:-1025}"
+    AIRFLOW__SMTP__SMTP_SSL: "${AIRFLOW_ALERT_SMTP_SSL:-False}"
+    AIRFLOW__SMTP__SMTP_STARTTLS: "${AIRFLOW_ALERT_SMTP_STARTTLS:-False}"
+    AIRFLOW__SMTP__SMTP_MAIL_FROM: ${AIRFLOW_ALERT_SMTP_FROM:-airflow@example.com}
     SPARK_CONF_DIR: /opt/spark/conf
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
@@ -161,10 +170,15 @@ services:
       CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog
       CATALOG_JDBC_USER: iceberg
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
+      # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
       CATALOG_WAREHOUSE: s3://warehouse/
+      # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      # Địa chỉ gọi sang dịch vụ MinIO qua mạng Docker nội bộ
       CATALOG_S3_ENDPOINT: http://minio:9000
+      # Bắt buộc bật path-style access cho các Object Storage tương thích S3 như MinIO
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      # Thông tin chứng thực khớp với tài khoản MinIO
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
       AWS_REGION: us-east-1
@@ -300,3 +314,44 @@ services:
         condition: service_completed_successfully
     ports:
       - "8088:8088"
+
+  redis:
+    image: redis:7.4.12-alpine
+    networks:
+      - lakehouse_net
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    networks:
+      - lakehouse_net
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  superset-worker:
+    <<: *superset-common
+    depends_on:
+      superset:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    command: [ "celery", "-A", "superset.tasks.celery_app:app", "worker", "-l", "INFO", "-c", "2" ]
+    healthcheck:
+      disable: true
+
+  superset-beat:
+    <<: *superset-common
+    depends_on:
+      redis:
+        condition: service_healthy
+      superset-worker:
+        condition: service_started
+    command: [ "celery", "-A", "superset.tasks.celery_app:app", "beat", "-l", "INFO", "-s", "/tmp/celerybeat-schedule" ]
+    healthcheck:
+      disable: true
