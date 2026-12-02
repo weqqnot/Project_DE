@@ -90,5 +90,6 @@ project-de/
 
 ## 6. Tài liệu chi tiết
 
+- [Dựng Project DE trên máy Windows mới](docs/dung-may-moi.md) — từ cài Docker đến chạy pipeline và nhận thông báo Gmail.
 - [docs/docker-compose-guide.md](docs/docker-compose-guide.md) — ý nghĩa các trường cấu hình (`environment`, `depends_on`, `healthcheck`...) và vai trò từng service trong `docker-compose.yml`.
 - [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) — hướng dẫn chạy từng bước, bảng truy cập đầy đủ, cách dừng/xoá, lỗi thường gặp.
