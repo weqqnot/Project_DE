@@ -38,7 +38,7 @@ docker exec airflow-scheduler du -sh /opt/airflow/.ivy2 /tmp
 | Spark Master | http://localhost:8080 | App đang chạy / đã xong, core & RAM được cấp, thời gian chạy |
 | Spark Worker | http://localhost:8081 | Executor trên worker, log stdout/stderr |
 | Airflow | http://localhost:8083 | DAG, task, log |
-| MinIO Console | http://localhost:9001 | File Iceberg trong bucket `warehouse` |
+| MinIO Console | http://localhost:9001 | File Iceberg trong bucket `lakehouse` |
 
 Giới hạn RAM/CPU của Docker (WSL2) đặt trong `C:\Users\<user>\.wslconfig` (mặc định 50% RAM máy, swap 2 GB). Sửa xong phải Quit Docker Desktop → `wsl --shutdown` → mở lại.
 

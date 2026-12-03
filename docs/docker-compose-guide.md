@@ -43,7 +43,7 @@ Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeli
 ### 2.2. `minio`
 Object storage tương thích S3, đóng vai trò **warehouse layer** vật lý cho Iceberg (nơi lưu data file + metadata file thực tế). Dùng image `bitnamilegacy/minio` (image gốc `minio/minio`/`minio/mc` trên Docker Hub đã bị MinIO Inc. khoá pull công khai).
 - Không cần khai báo `command` — entrypoint của image Bitnami tự chạy MinIO server với cổng mặc định 9000 (API) và 9001 (console).
-- `MINIO_DEFAULT_BUCKETS: warehouse`: image tự tạo sẵn bucket này lúc khởi động (dùng `mc` được bundle sẵn trong image), **không cần container `mc` riêng** như thiết kế ban đầu.
+- `MINIO_DEFAULT_BUCKETS: lakehouse`: image tự tạo sẵn bucket này lúc khởi động (dùng `mc` được bundle sẵn trong image), **không cần container `mc` riêng** như thiết kế ban đầu.
 - `MINIO_BROWSER: "on"`: image Bitnami **mặc định tắt web console** (`MINIO_BROWSER=off`, khác hành vi image gốc) — không set biến này thì cổng 9001 vẫn mở nhưng trả về rỗng (empty reply), không có UI.
 - `healthcheck` dùng `mc ready local` — `mc` có sẵn trong image Bitnami, hiểu alias đặc biệt `local` để tự kiểm tra chính MinIO đang chạy trong cùng container.
 - Volume mount vào `/bitnami/minio/data` (đường dẫn data mặc định của image Bitnami, khác với image gốc dùng `/data`).
@@ -57,8 +57,8 @@ Database quan hệ dùng làm **metadata store chung** cho 3 thành phần: meta
 ### 2.4. `iceberg-rest`
 Iceberg REST Catalog — service trung gian quản lý **metadata của table Iceberg** (schema, snapshot, partition...), được Spark và Trino cùng gọi tới để biết cấu trúc/đọc-viết table.
 - `CATALOG_CATALOG__IMPL=...JdbcCatalog`: chọn backend lưu catalog là JDBC (ghi vào Postgres) thay vì lưu trong memory.
-- `CATALOG_URI`: connection string tới DB `iceberg_catalog` trên Postgres.
-- `CATALOG_WAREHOUSE`: đường dẫn S3 gốc (`s3://warehouse/`) nơi data file thực tế được ghi — chính là bucket được MinIO tự tạo lúc khởi động (`MINIO_DEFAULT_BUCKETS`).
+- `CATALOG_URI`: connection string tới DB `iceberg_catalog_lakehouse` trên Postgres.
+- `CATALOG_WAREHOUSE`: đường dẫn S3 gốc (`s3://lakehouse/`) nơi data file thực tế được ghi — chính là bucket được MinIO tự tạo lúc khởi động (`MINIO_DEFAULT_BUCKETS`).
 - `CATALOG_IO__IMPL` + các biến `AWS_*`, `CATALOG_S3_*`: cấu hình để Iceberg biết cách kết nối tới MinIO như một S3 endpoint (MinIO tương thích S3 API nên dùng chung S3FileIO của Iceberg).
 - Phải chờ cả `postgres` (có DB để lưu catalog) và `minio` (bucket đã tồn tại) healthy.
 

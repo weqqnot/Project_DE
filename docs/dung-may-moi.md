@@ -2,7 +2,7 @@
 
 Hướng dẫn dành cho đồng đội lần đầu dựng lab Windows x64. Làm lần lượt từ bước 1 đến bước 7. Mỗi bước có kết quả để tự kiểm tra trước khi đi tiếp. Bước 8 và 9 dành cho buổi demo có yêu cầu thông báo hoặc báo cáo định kỳ.
 
-**Phạm vi kiểm chứng** — cấu hình, pipeline Oracle + CSV, Trino, SQL Lab và chạy lại cùng dữ liệu đã được kiểm tra trên lab của nhóm. Quy trình dưới đây đã được đối chiếu với repo. Lượt nghiệm thu từ bản clone và volume sạch vẫn đang chờ môi trường.
+**Phạm vi kiểm chứng.** Ngày 03/12/2026, pipeline Oracle + CSV đã chạy thành công trên một project Compose riêng với volume mới và bộ mẫu ở mục 5. MinIO tự tạo bucket `lakehouse`. Trino đọc được 2 dòng Gold, tổng 70,00 USD, và tệp nằm trong `s3://lakehouse/`. Lượt này dùng image đã build và chứng chỉ Trino của lab. Trên stack chính, truy vấn qua SQL Lab và lượt chạy lại với cùng dữ liệu cũng đã được đối soát.
 
 **Chọn đúng máy** — dùng máy lab riêng hoặc môi trường riêng đã được nhóm cấp. Compose của dự án có tên container và cổng host cố định. Clone sang thư mục khác trên cùng một Docker Engine vẫn có thể đụng tên hoặc cổng của stack đang chạy.
 
@@ -16,7 +16,7 @@ Trino đọc bảng Iceberg. Superset SQL Lab gửi SQL qua Trino.
 PostgreSQL giữ metadata của Airflow, Superset và Iceberg Catalog.
 ```
 
-**Snapshot** là một phiên bản của bảng tại thời điểm ghi. **Metadata** là thông tin quản lý như tên bảng, lịch sử chạy và vị trí tệp. Spark gọi catalog là `lakehouse`, Trino gọi là `iceberg`, cả hai cùng dùng Iceberg REST và bucket MinIO `warehouse`.
+**Snapshot** là một phiên bản của bảng tại thời điểm ghi. **Metadata** là thông tin quản lý như tên bảng, lịch sử chạy và vị trí tệp. Spark gọi catalog là `lakehouse`, Trino gọi là `iceberg`, cả hai cùng dùng Iceberg REST và bucket MinIO `lakehouse`.
 
 | Muốn tìm hiểu điều gì? | Mở tệp nào? |
 |---|---|
@@ -97,7 +97,9 @@ docker compose exec -T airflow-scheduler airflow pools get default_pool
 docker compose exec -T minio mc ls local
 ```
 
-**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có `default_pool` và MinIO có bucket `warehouse`. Trong Airflow, giữ `bronze_ingestion`, `silver_transformation` và `gold_serving` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
+**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có `default_pool` và MinIO có bucket `lakehouse`. Trong Airflow, giữ `bronze_ingestion`, `silver_transformation` và `gold_serving` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
+
+Lần dựng đầu, container scheduler có thể đã hiện `Up` trước khi gửi heartbeat. Nếu `airflow jobs check` báo `No alive jobs found`, đợi rồi kiểm tra lại. Chạy pipeline sau khi scheduler đã gửi heartbeat và cả ba DAG nghiệp vụ đã xuất hiện trong Airflow.
 
 ## 4. Kiểm tra đường đi Spark → Iceberg → MinIO → Trino
 
@@ -280,7 +282,7 @@ ORDER BY 1;
 SELECT file_path FROM iceberg.gold."fact_sales$files" LIMIT 1;
 ```
 
-**Kết quả dự kiến với bộ mẫu và volume sạch** là Bronze Oracle **1**, Bronze CSV **1**, Silver **2**, Gold **2**. Gold có **1 khóa riêng mỗi nguồn**, doanh thu gộp **40,00 USD từ Oracle** và **30,00 USD từ CSV**. Đường dẫn tệp bắt đầu bằng `s3://warehouse/`. Nếu dùng nguồn thật, đối chiếu theo số liệu của bộ đó ở bước 5.
+**Kết quả dự kiến với bộ mẫu và volume sạch** là Bronze Oracle **1**, Bronze CSV **1**, Silver **2**, Gold **2**. Gold có **1 khóa riêng mỗi nguồn**, doanh thu gộp **40,00 USD từ Oracle** và **30,00 USD từ CSV**. Đường dẫn tệp bắt đầu bằng `s3://lakehouse/`. Nếu dùng nguồn thật, đối chiếu theo số liệu của bộ đó ở bước 5.
 
 Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env` rồi [thiết lập kết nối Trino cho SQL Lab](xac-thuc-trino.md#6-nối-superset-sql-lab-với-trino). Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`.
 
@@ -386,7 +388,7 @@ docker compose logs --tail 50 superset-worker superset-beat
 | Điều cần lưu | Bằng chứng |
 |---|---|
 | Triển khai đúng bản | Mã commit, phiên bản Compose, kết quả `config --quiet` và `ps -a`. |
-| Các dịch vụ kết nối được | Kết quả scheduler, worker `ALIVE`, bucket `warehouse` và số **2 → 2 → 1** của DAG kiểm tra. |
+| Các dịch vụ kết nối được | Kết quả scheduler, worker `ALIVE`, bucket `lakehouse` và số **2 → 2 → 1** của DAG kiểm tra. |
 | Nạp được hai nguồn | Run ID của Bronze, Silver, Gold, số dòng nguồn và kết quả Trino / SQL Lab ở bước 6. |
 | Chạy lại an toàn | Run ID lượt thứ hai, số dòng, số khóa, tổng tiền trước và sau, cùng kết quả audit ở bước 7. |
 | Thông báo và báo cáo định kỳ | Lưu Run ID, trạng thái và bằng chứng nhận thư nếu đã thực hiện bước 8 hoặc 9. |

@@ -21,7 +21,7 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 
 | File | Dùng cho service nào | Vai trò |
 |---|---|---|
-| `infrastructure/postgres/init/01-init-databases.sh` | `postgres` | Tạo 3 database (`airflow`, `superset`, `iceberg_catalog`) và user tương ứng. |
+| `infrastructure/postgres/init/01-init-databases.sh` | `postgres` | Tạo 3 database (`airflow`, `superset`, `iceberg_catalog_lakehouse`) và user tương ứng. |
 | `infrastructure/airflow/config/render_db_conn.py` | `airflow-init`, `airflow-webserver`, `airflow-scheduler` | Tự build connection string tới Postgres có URL-encode user/password (xem lưu ý bên dưới). |
 | `infrastructure/trino/etc/node.properties` | `trino` | Cấu hình node Trino. |
 | `infrastructure/trino/etc/jvm.config` | `trino` | Cấu hình JVM cho Trino. |
@@ -41,7 +41,7 @@ Toàn bộ file cấu hình cần thiết đã có đủ trong `infrastructure/`
 > - **Superset**: không xử lý được bằng config override (Superset/Alembic tự ghép lại connection string ở nhiều điểm nội bộ) — `SUPERSET_DB_PASSWORD` **bắt buộc không được chứa** các ký tự URL-reserved.
 > - Các password khác (`MINIO_ROOT_PASSWORD`, `POSTGRES_PASSWORD`, `ORACLE_APP_USER_PASSWORD`, `ICEBERG_CATALOG_DB_PASSWORD`, `*_ADMIN_PASSWORD`) không bị giới hạn này vì không bị nhúng vào URI — dùng ký tự gì cũng được.
 
-> Lưu ý về MinIO: image `minio/minio`/`minio/mc` chính thức trên Docker Hub đã bị MinIO Inc. khoá pull công khai (giữa 2025). Service `minio` trong `docker-compose.yml` hiện dùng `bitnamilegacy/minio` — image này **tự tạo bucket `warehouse` lúc khởi động** (qua biến `MINIO_DEFAULT_BUCKETS`) nên không còn service `mc` riêng như thiết kế ban đầu. Image này cũng mặc định **tắt web console** (`MINIO_BROWSER=off`) nên đã set thêm `MINIO_BROWSER: "on"` trong `docker-compose.yml` để console port 9001 hoạt động.
+> Lưu ý về MinIO: image `minio/minio`/`minio/mc` chính thức trên Docker Hub đã bị MinIO Inc. khoá pull công khai (giữa 2025). Service `minio` trong `docker-compose.yml` hiện dùng `bitnamilegacy/minio` — image này **tự tạo bucket `lakehouse` lúc khởi động** (qua biến `MINIO_DEFAULT_BUCKETS`) nên không còn service `mc` riêng như thiết kế ban đầu. Image này cũng mặc định **tắt web console** (`MINIO_BROWSER=off`) nên đã set thêm `MINIO_BROWSER: "on"` trong `docker-compose.yml` để console port 9001 hoạt động.
 
 > Lưu ý về Spark: ban đầu cũng dùng `bitnamilegacy/spark:3.5.5-debian-12-r6` cùng lý do trên, nhưng đã đổi sang image **chính thức** `apache/spark:3.5.5` (Apache Software Foundation publish, không bị giới hạn pull) — build thêm qua `infrastructure/spark/Dockerfile` thành `lakehouse-spark:3.5.5` để cài Python 3.12 (image gốc chỉ có Python 3.8, trong khi driver Spark chạy từ container Airflow dùng Python 3.12 — PySpark bắt buộc khớp minor version, nếu không sẽ lỗi `PYTHON_VERSION_MISMATCH`). Chi tiết xem [docker-compose-guide.md mục 2.5](docker-compose-guide.md#25-spark-master--spark-worker).
 
@@ -96,7 +96,7 @@ Nhấn `Ctrl + C` để thoát xem log (không làm container tắt).
 Thứ tự khởi động thực tế:
 
 1. `postgres` chạy và healthy.
-2. `minio` chạy, tự tạo bucket `warehouse` lúc khởi động, rồi healthy.
+2. `minio` chạy, tự tạo bucket `lakehouse` lúc khởi động, rồi healthy.
 3. `iceberg-rest` start (cần cả `postgres` và `minio` healthy).
 4. `airflow-init` migrate database + tạo user admin → tắt → `airflow-webserver`, `airflow-scheduler` mới start.
 5. `superset-init` migrate database + tạo user admin → tắt → `superset` mới start.
@@ -173,3 +173,14 @@ docker compose up -d postgres minio
 ```
 
 Compose sẽ tự bật kèm các service mà nhóm này phụ thuộc.
+
+## 8. Chuyển dữ liệu từ bucket `warehouse`
+
+Bản triển khai mới dùng bucket `lakehouse` và database catalog `iceberg_catalog_lakehouse`. Stack dùng volume mới sẽ tạo cả hai khi khởi động. Stack dùng lại volume PostgreSQL cũ cần tạo database catalog mới với chủ sở hữu `iceberg` trước khi đổi luồng chính, vì script init chỉ chạy trên volume trống.
+
+1. Ghi lại cấu hình hiện hành, sao lưu catalog cũ và lưu kết quả đối soát theo nguồn trên Trino.
+2. Chuẩn bị bucket và database catalog mới. Chạy Spark và Trino thử với Iceberg REST riêng trỏ vào `s3://lakehouse/` để kiểm tra đích trước khi chuyển.
+3. Nạp lại Oracle và CSV. So sánh số dòng, khóa duy nhất, trường bắt buộc, quarantine và tổng doanh thu. Dùng `$files` của bảng Gold để kiểm tra đường dẫn vật lý, sau đó chạy lại cùng đầu vào để kiểm tra ghi trùng.
+4. Khi đối soát đạt, đợi các job ghi hoàn tất rồi áp dụng cấu hình mới cho MinIO, Iceberg REST, Spark và Trino chính. Xác minh lại qua Trino và Superset SQL Lab. Giữ volume, bucket và database catalog cũ để có thể quay lại.
+
+Metadata và snapshot của các bảng cũ vẫn tham chiếu `s3://warehouse/`. Lượt nạp mới tạo lịch sử snapshot và audit riêng. Nếu cần quay lại, tạm dừng DAG, chờ các job ghi kết thúc và khôi phục đồng bộ cấu hình Compose, Spark và Trino đã sao lưu. Kiểm tra lại bucket từ `$files` trên Trino trước khi bật lịch. Đối soát mọi batch đã ghi ở đích mới trong thời gian vận hành trước khi tiếp tục với catalog cũ.

@@ -9,12 +9,12 @@ flowchart LR
     Source[Oracle và CSV] --> Spark
     Airflow -->|Gửi job| Spark
     Spark -->|Ghi Bronze, Silver, Gold| Iceberg
-    Iceberg -->|Lưu tệp| MinIO[MinIO · warehouse]
+    Iceberg -->|Lưu tệp| MinIO[MinIO · lakehouse]
     Trino -->|Đọc bảng| Iceberg
     SQLLab[Superset SQL Lab] -->|Gửi SQL| Trino
 ```
 
-Bronze tiếp nhận dữ liệu từ nguồn, Silver làm sạch và kiểm tra, Gold cung cấp bảng phục vụ nghiệp vụ. PostgreSQL lưu metadata của Airflow, Superset và danh mục Iceberg. Spark dùng tên catalog `lakehouse`, Trino dùng tên `iceberg`. Cả hai dùng chung danh mục Iceberg và bucket `warehouse`.
+Bronze tiếp nhận dữ liệu từ nguồn, Silver làm sạch và kiểm tra, Gold cung cấp bảng phục vụ nghiệp vụ. PostgreSQL lưu metadata của Airflow, Superset và danh mục Iceberg. Spark dùng tên catalog `lakehouse`, Trino dùng tên `iceberg`. Cả hai dùng chung danh mục Iceberg và bucket `lakehouse`.
 
 ## 1. Yêu cầu
 
@@ -37,6 +37,8 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 > - `infrastructure/spark/conf/spark-defaults.conf`
 
 > **Riêng `SUPERSET_DB_PASSWORD` — không được chứa ký tự `@ : / ? #`...** Password này bị nhúng vào connection string nội bộ của Superset; Superset/Alembic tự ghép lại chuỗi này ở nhiều điểm mà không có cách override từ bên ngoài, nên ký tự URL-reserved sẽ làm vỡ kết nối tới Postgres (chi tiết xem [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) mục 2). `AIRFLOW_DB_PASSWORD` không bị giới hạn này (đã tự xử lý qua script `render_db_conn.py`).
+
+Nếu đã chạy bản cũ dùng bucket `warehouse`, đọc [quy trình chuyển kho lưu trữ](docs/huong-dan-chay-ha-tang.md#8-chuyển-dữ-liệu-từ-bucket-warehouse) trước khi áp dụng cấu hình mới.
 
 ## 3. Chạy hạ tầng
 

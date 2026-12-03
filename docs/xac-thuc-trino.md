@@ -20,7 +20,7 @@ flowchart LR
     T -->|"Kiểm tra mã băm bcrypt"| P["password.db"]
     T -->|"Lên kế hoạch và thực thi SQL"| W["Cùng node Trino"]
     W -->|"Tra metadata và snapshot"| I["Iceberg REST Catalog"]
-    W -->|"Đọc tệp dữ liệu"| M["MinIO · warehouse"]
+    W -->|"Đọc tệp dữ liệu"| M["MinIO · lakehouse"]
     W -->|"Truy vấn catalog oracle"| O["Oracle"]
 ```
 
