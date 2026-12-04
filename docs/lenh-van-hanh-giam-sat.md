@@ -38,7 +38,7 @@ docker exec airflow-scheduler du -sh /opt/airflow/.ivy2 /tmp
 | Spark Master | http://localhost:8080 | App đang chạy / đã xong, core & RAM được cấp, thời gian chạy |
 | Spark Worker | http://localhost:8081 | Executor trên worker, log stdout/stderr |
 | Airflow | http://localhost:8083 | DAG, task, log |
-| MinIO Console | http://localhost:9001 | File Iceberg trong bucket `warehouse` |
+| MinIO Console | http://localhost:9001 | File Iceberg trong bucket `lakehouse` |
 
 Giới hạn RAM/CPU của Docker (WSL2) đặt trong `C:\Users\<user>\.wslconfig` (mặc định 50% RAM máy, swap 2 GB). Sửa xong phải Quit Docker Desktop → `wsl --shutdown` → mở lại.
 
@@ -59,7 +59,7 @@ docker exec airflow-scheduler airflow tasks states-for-dag-run silver_transforma
 
 **Bảng audit** — mỗi bảng mỗi lần chạy 1 dòng, có số dòng đọc/ghi và thời lượng (cần Trino đang chạy):
 ```bash
-docker exec -it trino trino --execute "
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "
 SELECT job_name, target_table, status, rows_read, rows_written,
        round(duration_sec/60.0,1) AS phut, started_at, error_message
 FROM iceberg.audit.etl_run_log
@@ -127,7 +127,7 @@ docker exec airflow-scheduler airflow dags unpause silver_transformation
 
 ### Cách 1 — Qua Trino (đơn giản, từng bảng; cần Trino đang chạy)
 ```bash
-docker exec -it trino trino --execute "DELETE FROM iceberg.bronze.sales_csv"
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "DELETE FROM iceberg.bronze.sales_csv"
 ```
 
 ### Cách 2 — Script Spark xoá cả loạt (cách đã dùng ngày 29/11)
@@ -168,7 +168,7 @@ Bảng trống → watermark rỗng → ingestor tự nạp toàn bộ (ghi đè
 - `DELETE FROM` chỉ tạo snapshot mới → **khôi phục được**:
   ```bash
   # Trino
-  docker exec -it trino trino --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales_csv', <snapshot_id>)"
+  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales_csv', <snapshot_id>)"
   # hoặc Spark SQL
   # CALL lakehouse.system.rollback_to_snapshot('bronze.sales_csv', <snapshot_id>)
   ```

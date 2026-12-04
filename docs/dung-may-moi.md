@@ -2,7 +2,7 @@
 
 Hướng dẫn dành cho đồng đội lần đầu dựng lab Windows x64. Làm lần lượt từ bước 1 đến bước 7. Mỗi bước có kết quả để tự kiểm tra trước khi đi tiếp. Bước 8 và 9 dành cho buổi demo có yêu cầu thông báo hoặc báo cáo định kỳ.
 
-**Phạm vi kiểm chứng** — cấu hình, pipeline Oracle + CSV, Trino, SQL Lab và chạy lại cùng dữ liệu đã được kiểm tra trên lab của nhóm. Quy trình dưới đây đã được đối chiếu với repo. Lượt nghiệm thu từ bản clone và volume sạch vẫn đang chờ môi trường.
+**Phạm vi kiểm chứng.** Ngày 03/12/2026, pipeline Oracle + CSV đã chạy thành công trên một project Compose riêng với volume mới và bộ mẫu ở mục 5. MinIO tự tạo bucket `lakehouse`. Trino đọc được 2 dòng Gold, tổng 70,00 USD, và tệp nằm trong `s3://lakehouse/`. Lượt này dùng image đã build và chứng chỉ Trino của lab. Trên stack chính, truy vấn qua SQL Lab và lượt chạy lại với cùng dữ liệu cũng đã được đối soát.
 
 **Chọn đúng máy** — dùng máy lab riêng hoặc môi trường riêng đã được nhóm cấp. Compose của dự án có tên container và cổng host cố định. Clone sang thư mục khác trên cùng một Docker Engine vẫn có thể đụng tên hoặc cổng của stack đang chạy.
 
@@ -16,7 +16,7 @@ Trino đọc bảng Iceberg. Superset SQL Lab gửi SQL qua Trino.
 PostgreSQL giữ metadata của Airflow, Superset và Iceberg Catalog.
 ```
 
-**Snapshot** là một phiên bản của bảng tại thời điểm ghi. **Metadata** là thông tin quản lý như tên bảng, lịch sử chạy và vị trí tệp. Spark gọi catalog là `lakehouse`, Trino gọi là `iceberg`, cả hai cùng dùng Iceberg REST và bucket MinIO `warehouse`.
+**Snapshot** là một phiên bản của bảng tại thời điểm ghi. **Metadata** là thông tin quản lý như tên bảng, lịch sử chạy và vị trí tệp. Spark gọi catalog là `lakehouse`, Trino gọi là `iceberg`, cả hai cùng dùng Iceberg REST và bucket MinIO `lakehouse`.
 
 | Muốn tìm hiểu điều gì? | Mở tệp nào? |
 |---|---|
@@ -59,12 +59,18 @@ Test-Path .\docker-compose.yml
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Giá trị Oracle và MinIO phải khớp ở các nơi dùng chúng. Nếu nhóm cấp thông tin kết nối khác, đọc mục đồng bộ cấu hình trong README trước khi sửa. Trên Windows, mở Trino tại `https://localhost:8082`. Superset trong Docker gọi `https://trino:8443`. [Cách đồng bộ cấu hình](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone) · [Mạng trong Docker Compose](https://docs.docker.com/compose/how-tos/networking/)
+
+Tạo chứng chỉ và hai tài khoản Trino theo [bước chuẩn bị xác thực](xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ) trước khi chạy Compose.
+
+```powershell
+Test-Path .env
 docker compose config --quiet
 ```
 
-Giá trị Oracle và MinIO phải khớp ở các nơi dùng chúng. Nếu nhóm cấp thông tin kết nối khác, đọc mục đồng bộ cấu hình trong README trước khi sửa. Ví dụ `8082:8080` nghĩa là Windows mở Trino qua cổng `8082`, còn Superset trong Docker gọi `trino:8080`. [Cách đồng bộ cấu hình](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone) · [Mạng trong Docker Compose](https://docs.docker.com/compose/how-tos/networking/)
-
-**Xong bước này khi** `Test-Path` trả `True` và `docker compose config --quiet` kết thúc thành công. Lệnh này chỉ kiểm tra Compose đọc được cấu hình.
+**Xong bước này khi** `Test-Path` trả `True` và `docker compose config --quiet` kết thúc thành công. Lệnh thứ hai kiểm tra Compose đọc được cấu hình.
 
 ## 3. Bật hạ tầng lõi và kiểm tra từng dịch vụ
 
@@ -91,22 +97,22 @@ docker compose exec -T airflow-scheduler airflow pools get default_pool
 docker compose exec -T minio mc ls local
 ```
 
-**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có `default_pool` và MinIO có bucket `warehouse`. Trong Airflow, giữ `bronze_ingestion`, `silver_transformation` và `gold_serving` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
+**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có `default_pool` và MinIO có bucket `lakehouse`. Trong Airflow, giữ `bronze_ingestion`, `silver_transformation` và `gold_serving` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
+
+Lần dựng đầu, container scheduler có thể đã hiện `Up` trước khi gửi heartbeat. Nếu `airflow jobs check` báo `No alive jobs found`, đợi rồi kiểm tra lại. Chạy pipeline sau khi scheduler đã gửi heartbeat và cả ba DAG nghiệp vụ đã xuất hiện trong Airflow.
 
 ## 4. Kiểm tra đường đi Spark → Iceberg → MinIO → Trino
 
 1. Mở [Airflow](http://localhost:8083), tìm `test_bronze_connectivity`, bật công tắc nếu đang Paused và bấm **Trigger DAG**. DAG này tạo dữ liệu nhỏ trong các bảng `test_connectivity`.
-2. Mở **Grid** và đợi ba task xanh, sau đó chạy khối SQL dưới đây từ PowerShell.
+2. Mở **Grid** và đợi ba task xanh. Mở [Trino CLI qua HTTPS](xac-thuc-trino.md#dùng-cli-trong-docker), nhập mật khẩu của `hocvien` và dán khối SQL ở dấu nhắc `trino>`.
 
-```powershell
-@'
+```sql
 SELECT 1 AS step, 'Bronze' AS zone, count(*) AS rows_found FROM iceberg.bronze.test_connectivity
 UNION ALL
 SELECT 2, 'Silver', count(*) FROM iceberg.silver.test_connectivity
 UNION ALL
 SELECT 3, 'Gold', count(*) FROM iceberg.gold.test_connectivity
 ORDER BY step;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
 ```
 
 **Xong bước này khi** Trino trả **Bronze 2, Silver 2, Gold 1**. Nếu một task đỏ, mở **Grid → task đỏ → Logs** để xem lỗi đầu tiên. [DAG kiểm tra kết nối](../tests/dags/test_bronze_connectivity_dag.py)
@@ -227,15 +233,19 @@ Get-ChildItem -Path data -Recurse -Filter 2026-01-02.csv | Select-Object -Expand
 
 ### 5.3. Kiểm tra cả hai nguồn trước khi bật pipeline
 
-```powershell
-@'
+Chạy các câu SQL sau trong Trino CLI.
+
+```sql
 SHOW TABLES FROM oracle.lakehouse;
 SELECT 'customers' AS table_name, count(*) AS rows_found FROM oracle.lakehouse.customers
 UNION ALL SELECT 'stores', count(*) FROM oracle.lakehouse.stores
 UNION ALL SELECT 'products', count(*) FROM oracle.lakehouse.products
 UNION ALL SELECT 'sales', count(*) FROM oracle.lakehouse.sales;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
+```
 
+Kiểm tra các tệp CSV trong PowerShell.
+
+```powershell
 Get-ChildItem -Path data/customers,data/stores,data/products,data/sales -Filter '*.csv' -File |
     Select-Object DirectoryName,Name,Length
 ```
@@ -254,10 +264,9 @@ Get-ChildItem -Path data/customers,data/stores,data/products,data/sales -Filter 
 | Silver | Spark chuẩn hóa dữ liệu, kiểm tra khóa và chỉ chuyển các dòng hợp lệ sang bảng dùng tiếp. |
 | Gold | Spark tạo `fact_sales` và các bảng chiều để người dùng có thể hỏi về doanh thu, sản phẩm hoặc cửa hàng. |
 
-Khi Gold xanh, chạy SQL ở PowerShell. Khối `@' ... '@` giữ nguyên ký tự `$` trong tên bảng metadata của Iceberg.
+Khi Gold xanh, chạy các câu SQL sau trong Trino CLI.
 
-```powershell
-@'
+```sql
 SELECT 'Bronze Oracle' AS stage, count(*) AS sales_rows FROM iceberg.bronze.sales_db
 UNION ALL SELECT 'Bronze CSV', count(*) FROM iceberg.bronze.sales_csv
 UNION ALL SELECT 'Silver', count(*) FROM iceberg.silver.sales
@@ -271,12 +280,11 @@ GROUP BY 1
 ORDER BY 1;
 
 SELECT file_path FROM iceberg.gold."fact_sales$files" LIMIT 1;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
 ```
 
-**Kết quả dự kiến với bộ mẫu và volume sạch** là Bronze Oracle **1**, Bronze CSV **1**, Silver **2**, Gold **2**. Gold có **1 khóa riêng mỗi nguồn**, doanh thu gộp **40,00 USD từ Oracle** và **30,00 USD từ CSV**. Đường dẫn tệp bắt đầu bằng `s3://warehouse/`. Nếu dùng nguồn thật, đối chiếu theo số liệu của bộ đó ở bước 5.
+**Kết quả dự kiến với bộ mẫu và volume sạch** là Bronze Oracle **1**, Bronze CSV **1**, Silver **2**, Gold **2**. Gold có **1 khóa riêng mỗi nguồn**, doanh thu gộp **40,00 USD từ Oracle** và **30,00 USD từ CSV**. Đường dẫn tệp bắt đầu bằng `s3://lakehouse/`. Nếu dùng nguồn thật, đối chiếu theo số liệu của bộ đó ở bước 5.
 
-Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env`, tạo database connection với URI `trino://trino@trino:8080/iceberg` và bật **Expose in SQL Lab**. Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`. [Hướng dẫn SQL Lab](luong-superset-chi-tiet.md)
+Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env` rồi [thiết lập kết nối Trino cho SQL Lab](xac-thuc-trino.md#6-nối-superset-sql-lab-với-trino). Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`.
 
 **Xong bước này khi** ba DAG xanh, Trino đọc đúng số dòng theo nguồn và SQL Lab trả cùng số dòng với Trino.
 
@@ -287,13 +295,11 @@ Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản
 3. Chạy lại khối SQL của bước 6. Số dòng, số khóa riêng và tổng tiền phải giữ nguyên. Với bộ mẫu, Gold vẫn có **2 dòng và tổng 70,00 USD**.
 4. Dùng audit để xem từng bảng đã làm gì. Thay ba chuỗi trong dấu `< >` bằng Run ID của **lượt thứ hai**, giữ dấu nháy đơn bao quanh. Cột `batch_code` trong audit lấy giá trị từ Run ID.
 
-```powershell
-@'
+```sql
 SELECT dag_id, task_id, target_table, status, rows_written, snapshot_id
 FROM iceberg.audit.etl_run_log
 WHERE batch_code IN ('<Run ID Bronze>', '<Run ID Silver>', '<Run ID Gold>')
 ORDER BY dag_id, task_id, target_table;
-'@ | docker compose exec -T trino trino --output-format TSV_HEADER
 ```
 
 **Xong bước này khi** Airflow xanh, các bảng Bronze, Silver và `fact_sales` ghi `SKIPPED` với `rows_written = 0` trong audit, còn bốn bảng chiều Gold ghi `SUCCESS` vì cấu hình ghi đè toàn bảng. Một task Airflow có thể xanh dù audit báo bảng được bỏ qua vì task đã thực hiện thành công việc kiểm tra phần mới. [Cách Gold cập nhật bảng](../src/config/gold_tables.yaml)
@@ -382,7 +388,7 @@ docker compose logs --tail 50 superset-worker superset-beat
 | Điều cần lưu | Bằng chứng |
 |---|---|
 | Triển khai đúng bản | Mã commit, phiên bản Compose, kết quả `config --quiet` và `ps -a`. |
-| Các dịch vụ kết nối được | Kết quả scheduler, worker `ALIVE`, bucket `warehouse` và số **2 → 2 → 1** của DAG kiểm tra. |
+| Các dịch vụ kết nối được | Kết quả scheduler, worker `ALIVE`, bucket `lakehouse` và số **2 → 2 → 1** của DAG kiểm tra. |
 | Nạp được hai nguồn | Run ID của Bronze, Silver, Gold, số dòng nguồn và kết quả Trino / SQL Lab ở bước 6. |
 | Chạy lại an toàn | Run ID lượt thứ hai, số dòng, số khóa, tổng tiền trước và sau, cùng kết quả audit ở bước 7. |
 | Thông báo và báo cáo định kỳ | Lưu Run ID, trạng thái và bằng chứng nhận thư nếu đã thực hiện bước 8 hoặc 9. |

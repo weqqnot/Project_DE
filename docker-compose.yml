@@ -118,7 +118,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_DEFAULT_BUCKETS: warehouse
+      MINIO_DEFAULT_BUCKETS: lakehouse
       MINIO_BROWSER: "on"
     ports:
       - "9000:9000"
@@ -148,7 +148,7 @@ services:
       SUPERSET_DB: superset
       SUPERSET_DB_USER: superset
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
-      ICEBERG_CATALOG_DB: iceberg_catalog
+      ICEBERG_CATALOG_DB: iceberg_catalog_lakehouse
       ICEBERG_CATALOG_DB_USER: iceberg
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
@@ -176,11 +176,11 @@ services:
         condition: service_healthy
     environment:
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
-      CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog
+      CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog_lakehouse
       CATALOG_JDBC_USER: iceberg
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
       # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
-      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_WAREHOUSE: s3://lakehouse/
       # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       # Địa chỉ gọi sang dịch vụ MinIO qua mạng Docker nội bộ
@@ -234,13 +234,18 @@ services:
     image: trinodb/trino:455
     container_name: trino
     restart: unless-stopped
+    env_file:
+      # Allow Compose commands for other services before Trino is initialized.
+      - path: ./infrastructure/trino/.auth/trino.env
+        required: false
     depends_on:
       iceberg-rest:
         condition: service_healthy
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8443"
     volumes:
-      - ./infrastructure/trino/etc:/etc/trino
+      - ./infrastructure/trino/etc:/etc/trino:ro
+      - ./infrastructure/trino/.auth/files:/run/trino-auth:ro
     networks:
       - lakehouse_net
 
