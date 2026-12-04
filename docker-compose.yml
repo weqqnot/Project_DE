@@ -48,12 +48,18 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
+    # 1. Thư mục DAG chính
     - ./infrastructure/airflow/dags:/opt/airflow/dags
-    - ./tests/dags:/opt/airflow/dags/connectivity_tests
+    # 2. Thư mục DAG test: mount vào thư mục con /opt/airflow/dags/dataops_task1
+    - ./tests/dataops_task1/dags:/opt/airflow/dags/dataops_task1
     - ./infrastructure/airflow/logs:/opt/airflow/logs
+    - ./tests/dataops_task1/logs:/opt/airflow/logs/dataops_task1
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
     - ./tests/jobs:/opt/airflow/jobs
+    - ./tests/dataops_task1:/opt/airflow/dataops_task1
+    - ./tests/gold:/opt/airflow/gold
+    - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
     - ./infrastructure/spark/conf:/opt/spark/conf
     - ./data:/opt/airflow/data:ro
@@ -320,43 +326,44 @@ services:
     ports:
       - "8088:8088"
 
+  # Redis — message broker cho Superset Alerts & Reports (Luong 3)
   redis:
-    image: redis:7.4.12-alpine
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
     networks:
       - lakehouse_net
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
-  mailpit:
-    image: axllent/mailpit:v1.34.1
-    networks:
-      - lakehouse_net
-    ports:
-      - "127.0.0.1:8025:8025"
-
+  # Superset Celery Worker & Beat (Luong 3)
   superset-worker:
     <<: *superset-common
+    container_name: superset-worker
+    restart: unless-stopped
     depends_on:
-      superset:
-        condition: service_healthy
+      superset-init:
+        condition: service_completed_successfully
       redis:
-        condition: service_healthy
-      mailpit:
         condition: service_started
-    command: [ "celery", "-A", "superset.tasks.celery_app:app", "worker", "-l", "INFO", "-c", "2" ]
-    healthcheck:
-      disable: true
+    command: [ "celery", "--app=superset.tasks.celery_app:app", "worker", "-O", "fair", "-c", "2" ]
 
   superset-beat:
     <<: *superset-common
+    container_name: superset-beat
+    restart: unless-stopped
     depends_on:
+      superset-init:
+        condition: service_completed_successfully
       redis:
-        condition: service_healthy
-      superset-worker:
         condition: service_started
-    command: [ "celery", "-A", "superset.tasks.celery_app:app", "beat", "-l", "INFO", "-s", "/tmp/celerybeat-schedule" ]
-    healthcheck:
-      disable: true
+    command: [ "celery", "--app=superset.tasks.celery_app:app", "beat", "--pidfile=/tmp/celerybeat.pid", "-s", "/tmp/celerybeat-schedule" ]
+
+  # Mailpit — SMTP server & Web UI xem email báo cáo / cảnh báo local
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    restart: unless-stopped
+    networks:
+      - lakehouse_net
+    ports:
+      - "8025:8025" # Web UI: http://localhost:8025
+      - "1025:1025" # SMTP: mailpit:1025

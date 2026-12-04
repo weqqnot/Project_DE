@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from common.config_loader import load_table_configs
+from common.dq_audit import DQAuditLogger
 from common.logger import get_logger
 from common.run_audit import RunAuditLogger, RunContext, add_run_context_args
 from common.spark_session import get_spark_session
@@ -35,6 +36,7 @@ def main() -> None:
     args = parse_args()
     ctx = RunContext.from_args(args, job_name="silver_runner")
     run_log = RunAuditLogger(ctx)
+    dq_logger = DQAuditLogger(ctx.batch_id, ctx.batch_code)
 
     configs = [c for c in load_table_configs(args.config) if not args.tables or c["name"] in args.tables]
     if not configs:
@@ -53,12 +55,13 @@ def main() -> None:
                 failed.append(name)
                 continue
             try:
-                JOBS[name](spark, cfg).run(run_log)
+                JOBS[name](spark, cfg).run(run_log, dq_logger)
             except Exception:
                 logger.exception(f"[{name}] Transform lỗi")
                 failed.append(name)
     finally:
         run_log.flush(spark)  # luôn ghi audit trước khi dừng Spark
+        dq_logger.flush(spark)
         spark.stop()
 
     if failed:
