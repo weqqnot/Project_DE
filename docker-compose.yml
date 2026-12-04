@@ -45,6 +45,9 @@ x-airflow-common: &airflow-common
     SPARK_CONF_DIR: /opt/spark/conf
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
+    # Credential MinIO cho Spark driver (S3FileIO dung AWS default credential chain), khong ghi trong spark-defaults.conf
+    AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
@@ -220,6 +223,9 @@ services:
     environment:
       # Moi executor copy jar vao /opt/spark/work/<app>; tu xoa thu muc cua app da ket thuc qua 1 ngay
       SPARK_WORKER_OPTS: "-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.appDataTtl=86400"
+      # Executor ke thua env cua worker -> S3FileIO doc credential MinIO tu day
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     ports:
       - "8081:8081"
     volumes:
@@ -235,6 +241,12 @@ services:
       # Allow Compose commands for other services before Trino is initialized.
       - path: ./infrastructure/trino/.auth/trino.env
         required: false
+    environment:
+      # Catalog iceberg/oracle doc qua ${ENV:...} trong infrastructure/trino/etc/catalog/*.properties
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      ORACLE_APP_USER: ${ORACLE_APP_USER}
+      ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     depends_on:
       iceberg-rest:
         condition: service_healthy
