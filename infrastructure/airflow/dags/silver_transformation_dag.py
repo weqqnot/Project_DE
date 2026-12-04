@@ -3,13 +3,16 @@ from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.datasets import Dataset
 from airflow.operators.empty import EmptyOperator
+from airflow.operators.python import PythonOperator
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
-<<<<<<< HEAD
+from airflow.utils.trigger_rule import TriggerRule
 from common.alerting import notify_sla_miss, notify_task_failure
-=======
-from pipeline_alerts import notify_failure, notify_success
->>>>>>> 0766ed093b406335c38e3ef3a7928a462dd7a84e
 from common.config_loader import load_table_configs  # PYTHONPATH=/opt/airflow/src (docker-compose)
+from common.silver_ops import (
+    capture_pre_run_snapshots,
+    rollback_silver_snapshots,
+    run_silver_dq_gate,
+)
 
 SRC_DIR = "/opt/airflow/src"
 SILVER_CONFIG = f"{SRC_DIR}/config/silver_tables.yaml"
@@ -38,21 +41,26 @@ with DAG(
     tags=["silver", "transform"],
     doc_md=__doc__,
     default_args={
-        "retries": 1,
-        "retry_delay": timedelta(minutes=5),
+        "retries": 3,
+        "retry_delay": timedelta(seconds=45),
         "execution_timeout": timedelta(hours=3),
         "sla": timedelta(minutes=45),
         "on_failure_callback": notify_task_failure,
     },
-<<<<<<< HEAD
     sla_miss_callback=notify_sla_miss,
-=======
-    on_success_callback=notify_success,
-    on_failure_callback=notify_failure,
->>>>>>> 0766ed093b406335c38e3ef3a7928a462dd7a84e
 ) as dag:
     configs = load_table_configs(SILVER_CONFIG)  # chỉ gồm bảng enabled
+    table_names = [cfg["name"] for cfg in configs]
 
+    # 1. Chụp snapshot_id an toàn của 4 bảng Silver trước khi transform (phục vụ Rollback nếu có lỗi)
+    capture_snapshots = PythonOperator(
+        task_id="capture_pre_run_snapshots",
+        python_callable=capture_pre_run_snapshots,
+        op_kwargs={"tables": table_names},
+        retries=2,
+    )
+
+    # 2. Transform từng bảng Bronze -> Silver (3 bảng master trước, sales sau)
     tasks = {
         cfg["name"]: SparkSubmitOperator(
             task_id=f"silver_{cfg['name']}",
@@ -65,9 +73,37 @@ with DAG(
     }
 
     for cfg in configs:
-        for dep in cfg.get("depends_on") or []:
-            if dep in tasks:  # bảng phụ thuộc bị tắt -> đọc bản Silver hiện có, không chặn
+        deps = [d for d in (cfg.get("depends_on") or []) if d in tasks]
+        if deps:
+            for dep in deps:  # bảng phụ thuộc bị tắt -> đọc bản Silver hiện có, không chặn
                 tasks[dep] >> tasks[cfg["name"]]
+        else:
+            capture_snapshots >> tasks[cfg["name"]]
 
-    silver_done = EmptyOperator(task_id="silver_done", outlets=[SILVER])
-    list(tasks.values()) >> silver_done
+    # 3. Cổng kiểm tra chất lượng dữ liệu trước khi publish sang Gold
+    silver_dq_gate = PythonOperator(
+        task_id="silver_dq_gate",
+        python_callable=run_silver_dq_gate,
+        op_kwargs={"tables": table_names},
+        trigger_rule=TriggerRule.ALL_SUCCESS,
+        retries=1,
+        sla=timedelta(minutes=10),
+    )
+
+    # 4a. Nhánh thành công -> phát Dataset lakehouse://silver kích hoạt Gold DAG
+    silver_done = EmptyOperator(
+        task_id="silver_done",
+        trigger_rule=TriggerRule.ALL_SUCCESS,
+        outlets=[SILVER],
+    )
+
+    # 4b. Nhánh lỗi -> phục hồi các bảng Silver đã bị ghi dở về snapshot_id trước đó
+    silver_rollback = PythonOperator(
+        task_id="silver_rollback_snapshots",
+        python_callable=rollback_silver_snapshots,
+        trigger_rule=TriggerRule.ONE_FAILED,
+        retries=1,
+    )
+
+    list(tasks.values()) >> silver_dq_gate >> silver_done
+    [*tasks.values(), silver_dq_gate] >> silver_rollback

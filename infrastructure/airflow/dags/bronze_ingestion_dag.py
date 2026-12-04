@@ -3,11 +3,7 @@ from datetime import datetime, timedelta
 from airflow import DAG
 from airflow.datasets import Dataset
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
-<<<<<<< HEAD
 from common.alerting import notify_sla_miss, notify_task_failure
-=======
-from pipeline_alerts import notify_failure, notify_success
->>>>>>> 0766ed093b406335c38e3ef3a7928a462dd7a84e
 
 # Dataset báo cho DAG silver_transformation biết Bronze đã nạp xong
 BRONZE_ORACLE = Dataset("lakehouse://bronze/oracle")
@@ -32,12 +28,7 @@ with DAG(
         "retry_delay": timedelta(minutes=5),
         "on_failure_callback": notify_task_failure,
     },
-<<<<<<< HEAD
     sla_miss_callback=notify_sla_miss,
-=======
-    on_success_callback=notify_success,
-    on_failure_callback=notify_failure,
->>>>>>> 0766ed093b406335c38e3ef3a7928a462dd7a84e
 ) as dag:
     submit_oracle_bronze = SparkSubmitOperator(
         task_id="submit_oracle_bronze",
