@@ -1,3 +1,4 @@
+import importlib
 from pathlib import Path
 
 import yaml
@@ -27,3 +28,12 @@ def load_table_configs(path: str | Path) -> list[dict]:
         configs.append({**defaults, **table})
 
     return configs
+
+
+def load_job_class(cfg: dict) -> type:
+    """Nạp class xử lý bảng theo khóa job_class trong yaml, vd transform.tables.sales.SalesSilver."""
+    path = cfg.get("job_class")
+    if not path:
+        raise KeyError(f"Bảng '{cfg.get('name')}' thiếu job_class trong file cấu hình")
+    module_name, _, class_name = path.rpartition(".")
+    return getattr(importlib.import_module(module_name), class_name)

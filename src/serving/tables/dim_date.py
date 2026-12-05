@@ -6,7 +6,7 @@ from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
 from common.run_audit import TableRunRecord
-from serving.base_gold import BaseGold
+from serving.gold_runner import BaseGold
 
 YEARS_AHEAD = 2
 
@@ -20,7 +20,7 @@ class DimDate(BaseGold):
     def build(self, rec: TableRunRecord) -> DataFrame | None:
         # MIN/MAX không filter -> Iceberg trả từ metadata
         sales = self.read("silver.sales").agg(F.min("order_date").alias("lo"), F.max("order_date").alias("hi")).first()
-        stores = self.read("silver.stores").agg(F.min("open_date").alias("lo")).first()
+        stores = self.read_current("silver.stores").agg(F.min("open_date").alias("lo")).first()
         lows = [d for d in (sales["lo"], stores["lo"]) if d is not None]
         if not lows or sales["hi"] is None:
             return None

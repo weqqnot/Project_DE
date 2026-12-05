@@ -69,24 +69,39 @@ Port ghi thẳng trong `docker-compose.yml` (mục `ports`). Tài khoản đăng
 
 ```
 project-de/
-├── .env.example          # Mẫu file cấu hình, copy thành .env rồi điền giá trị thật
-├── docker-compose.yml    # Khai báo toàn bộ service hạ tầng
-├── docs/                 # Tài liệu chi tiết
-│   ├── docker-compose-guide.md     # Giải thích ý nghĩa từng field trong docker-compose.yml
-│   └── huong-dan-chay-ha-tang.md   # Hướng dẫn chạy, truy cập, troubleshooting
-├── infrastructure/       # Config, Dockerfile & init script cho từng service
-│   ├── airflow/{Dockerfile,config,logs,plugins}/   # Dockerfile: build thêm JDK + pin pyspark
-│   ├── oracle/init/
-│   ├── postgres/init/
-│   ├── spark/{Dockerfile,conf}/       # Dockerfile: build thêm Python 3.12 (khớp driver Airflow)
-│   ├── superset/{Dockerfile,superset_config.py}/  # Dockerfile: build thêm driver Trino
-│   └── trino/etc/catalog/
-├── src/                  # ingestion (Bronze), transform (Silver), serving (Gold) và cấu hình bảng
-└── tests/                # DAG thử kết nối và kiểm thử Silver, Gold với dữ liệu mẫu
+├── .env.example              # Mẫu cấu hình, copy thành .env rồi điền giá trị thật
+├── docker-compose.yml        # Toàn bộ service hạ tầng
+├── data/<bảng>/YYYY-MM-DD.csv  # Nguồn CSV (customers, products, stores, sales)
+├── docs/                     # Tài liệu vận hành; design/ chứa file thiết kế cột (xlsx)
+├── infrastructure/           # Dockerfile và cấu hình từng service
+│   ├── airflow/
+│   │   ├── dags/             # 1 DAG / bảng: customers, stores, products -> sales (*_pipeline.py); alert_smoke_test
+│   │   ├── plugins/          # dag_common.py (tham số chạy, email cảnh báo), ingest_operator.py
+│   │   └── config/           # render_db_conn.py
+│   ├── postgres/init/        # Tạo DB cho Airflow, Superset, Iceberg catalog
+│   ├── spark/                # Dockerfile (Python 3.12) + conf/spark-defaults.conf (Iceberg, S3, JDBC)
+│   ├── superset/             # Dockerfile (driver Trino) + superset_config.py
+│   └── trino/etc/catalog/    # iceberg.properties, oracle.properties
+├── src/                      # Code Spark (mount vào /opt/airflow/src)
+│   ├── config/               # Khai báo bảng: bronze_tables, silver_tables, gold_tables, dq_rules (.yaml)
+│   ├── sql/ddl/<tầng>/       # Cột và kiểu của từng bảng Iceberg: bronze, silver, gold, quarantine, audit
+│   ├── common/               # Dùng chung: tạo bảng, ghi Iceberg (MERGE, SCD2), DQ, nhật ký, watermark
+│   ├── ingestion/            # bronze_ingestor.py: Oracle / CSV -> Bronze
+│   ├── transform/            # silver_runner.py + tables/<bảng>.py: Bronze -> Silver
+│   └── serving/              # gold_runner.py  + tables/<bảng>.py: Silver -> Gold
+└── tests/
+    ├── bronze/ silver/ gold/ common/   # pytest, chạy local không cần Docker: python -m pytest
+    ├── dags/ jobs/                     # DAG test_bronze_connectivity: kiểm tra Spark <-> Iceberg / Oracle trong container
+    └── testkit.py                      # SparkSession + Iceberg in-memory cho pytest
 ```
+
+Thêm bảng mới không cần sửa runner: khai báo trong `src/config/<tầng>_tables.yaml`, viết `tables/<bảng>.py`, thêm DDL `src/sql/ddl/<tầng>/<bảng>.sql`. Hướng dẫn chi tiết ở đầu mỗi file yaml.
 
 ## 6. Tài liệu chi tiết
 
 - [Dựng Project DE trên máy Windows mới](docs/dung-may-moi.md) — từ cài Docker đến chạy pipeline và nhận thông báo Gmail.
 - [docs/docker-compose-guide.md](docs/docker-compose-guide.md) — ý nghĩa các trường cấu hình (`environment`, `depends_on`, `healthcheck`...) và vai trò từng service trong `docker-compose.yml`.
 - [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) — hướng dẫn chạy từng bước, bảng truy cập đầy đủ, cách dừng/xoá, lỗi thường gặp.
+- [docs/lenh-van-hanh-giam-sat.md](docs/lenh-van-hanh-giam-sat.md) — lệnh theo dõi RAM/CPU, thời gian chạy job, tìm task lỗi, xoá dữ liệu để nạp lại.
+- [docs/tong-hop-loi-va-cach-fix.md](docs/tong-hop-loi-va-cach-fix.md) — các lỗi đã gặp, nguyên nhân và cách xử lý.
+- [docs/luong-superset-chi-tiet.md](docs/luong-superset-chi-tiet.md) — dùng Superset SQL Lab truy vấn Lakehouse qua Trino, phân quyền, cảnh báo.

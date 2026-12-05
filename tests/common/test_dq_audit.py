@@ -12,7 +12,7 @@ T = f"{CATALOG}.silver.sales"
 
 def test_status_raise_and_flush(spark):
     dq = DqAuditLogger(RunContext(batch_id="uuid-dq", batch_code="dq_unit", job_name="t"), CATALOG)
-    base = dict(layer="silver", table_name=T, rule_code="DQ-02", metric_name="m")
+    base = dict(layer="silver", table_name=T, rule_code="DQ-06", metric_name="m")
 
     assert dq.add(**base, check_name="warn_check", severity=WARN, actual=3, rows_failed=3).status == WARN
     assert dq.add(**base, check_name="error_ok", severity=ERROR, actual=0, rows_failed=0).status == PASS
@@ -35,3 +35,23 @@ def test_status_raise_and_flush(spark):
     assert r["details"] == "it's a \\ 'tricky' note"
     assert r["sample_failed_keys"].count('"k') == 20          # tối đa 20 khóa mẫu
     assert r["checked_at"] is not None and r["dq_check_id"]
+
+
+def test_rule_codes_come_from_dq_rules_yaml(spark):
+    """Mã luật lấy từ config/dq_rules.yaml: dùng mã không có hoặc sai loại (row / table) thì báo lỗi ngay."""
+    from pyspark.sql import functions as F
+
+    from common.dq import Rule, dq_codes, table_check
+
+    assert sorted(dq_codes()) == [f"DQ-0{i}" for i in range(1, 9)]
+    assert table_check("DQ-06", "gold") == ("duplicate_pk_in_target", "duplicate_keys")
+    assert table_check("DQ-08", "silver") == ("batch_keys_in_target", "missing_keys")
+    assert table_check("DQ-08", "gold")[0] == "reconcile"
+
+    Rule("DQ-02", "quantity <= 0", F.col("quantity") <= 0)               # mã từng dòng hợp lệ
+    with pytest.raises(ValueError, match="không có"):
+        Rule("DQ-99", "x", F.lit(True))
+    with pytest.raises(ValueError, match="scope"):
+        Rule("DQ-06", "x", F.lit(True))                                    # DQ-06 là luật cả bảng
+    with pytest.raises(ValueError, match="scope"):
+        table_check("DQ-01", "silver")                                     # DQ-01 là luật từng dòng

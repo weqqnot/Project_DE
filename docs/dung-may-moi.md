@@ -33,7 +33,7 @@ Nếu Git yêu cầu đăng nhập, dùng tài khoản đã được cấp quy�
 ```powershell
 git log -1 --oneline
 Test-Path .\docker-compose.yml
-Test-Path .\src\pipeline_alerts.py
+Test-Path .\infrastructure\airflow\plugins\dag_common.py
 Test-Path .\infrastructure\airflow\dags\alert_smoke_test.py
 Select-String -Path .\docker-compose.yml -Pattern 'AIRFLOW_ALERT_SMTP_HOST'
 ```
@@ -145,7 +145,7 @@ docker compose exec -T trino trino --execute "SELECT count(*) FROM iceberg.gold.
 
 ## 7. Nạp dữ liệu nguồn trên máy trắng
 
-Bronze đọc **cả hai nguồn**. Oracle cần bốn bảng `CUSTOMERS`, `PRODUCTS`, `STORES`, `SALES` trong schema `LAKEHOUSE` tại `XEPDB1`. CSV cần bốn thư mục `data/customers`, `data/products`, `data/stores`, `data/sales`, mỗi thư mục có file đặt tên `YYYY-MM-DD.csv`. Nếu đã được bàn giao bản dữ liệu thực, nạp các bảng Oracle và chép CSV theo cấu trúc đó. Dùng cấu trúc cột trong repo để đối chiếu. [Cấu hình nguồn Oracle](../src/config/bronze_tables.yaml) · [Cấu hình nguồn CSV](../src/config/bronze_csv_tables.yaml) · [Schema cột Bronze](../src/config/bronze_schemas.yaml)
+Bronze đọc **cả hai nguồn**. Oracle cần bốn bảng `CUSTOMERS`, `PRODUCTS`, `STORES`, `SALES` trong schema `LAKEHOUSE` tại `XEPDB1`. CSV cần bốn thư mục `data/customers`, `data/products`, `data/stores`, `data/sales`, mỗi thư mục có file đặt tên `YYYY-MM-DD.csv`. Nếu đã được bàn giao bản dữ liệu thực, nạp các bảng Oracle và chép CSV theo cấu trúc đó. Dùng cấu trúc cột trong repo để đối chiếu. [Cấu hình nguồn Oracle và CSV](../src/config/bronze_tables.yaml) · [DDL cột Bronze](../src/sql/ddl/bronze/)
 
 Nếu chỉ cần chạy thử toàn pipeline, dùng hai khối dưới đây trên **máy lab mới**, với `ORACLE_APP_USER=lakehouse` như `.env.example`. Các tên và giao dịch trong mẫu là dữ liệu giả. Nếu bảng Oracle đã có dữ liệu, bỏ qua cả hai khối và dùng bộ dữ liệu đã bàn giao.
 
@@ -215,7 +215,7 @@ EXIT SUCCESS
 '@ | docker compose exec -T oracle-db sqlplus -L -s / as sysdba
 ```
 
-**Kết quả cần thấy** là `ROW_COUNT` bằng `1` cho cả bốn bảng. Nếu có dòng `ORA-...`, xử lý lỗi đó trước khi đi tiếp. Giữ nguyên dấu ngoặc kép quanh tên các cột, vì bước nạp Oracle dùng chính xác tên cột chữ thường để đọc `updated_at`. [Mã nạp Oracle và watermark](../src/ingestion/oracle_ingestor.py)
+**Kết quả cần thấy** là `ROW_COUNT` bằng `1` cho cả bốn bảng. Nếu có dòng `ORA-...`, xử lý lỗi đó trước khi đi tiếp. Giữ nguyên dấu ngoặc kép quanh tên các cột, vì bước nạp Oracle dùng chính xác tên cột chữ thường để đọc `updated_at`. [Mã nạp Oracle và watermark](../src/ingestion/bronze_ingestor.py)
 
 ### 7.2. Tạo bốn file CSV mẫu
 
@@ -255,13 +255,13 @@ order_number,line_item,order_date,delivery_date,customer_key,store_key,product_k
 Get-ChildItem -Path data -Recurse -Filter 2026-01-02.csv | Select-Object -ExpandProperty FullName
 ```
 
-**Kết quả cần thấy** là bốn đường dẫn. Tên file `2026-01-02.csv` là ngày của dữ liệu mẫu. Các lượt nạp CSV sau dùng ngày trên tên file để tìm file mới. [Mã đọc CSV và quy tắc tên file](../src/ingestion/csv_ingestor.py)
+**Kết quả cần thấy** là bốn đường dẫn. Tên file `2026-01-02.csv` là ngày của dữ liệu mẫu. Các lượt nạp CSV sau dùng ngày trên tên file để tìm file mới. [Mã đọc CSV và quy tắc tên file](../src/ingestion/bronze_ingestor.py)
 
 ## 8. Chạy pipeline và xác nhận kết quả
 
-1. Trong Airflow, bật **`gold_serving`**, sau đó bật **`silver_transformation`**, rồi bật **`bronze_ingestion`**. Thứ tự này giúp hai DAG sau đã sẵn sàng chờ tín hiệu dataset khi Bronze chạy.
-2. Mở **Grid** của `bronze_ingestion`. Nếu scheduler đã tạo run theo lịch, dùng run đó để theo dõi. Nếu chưa có run, bấm **▶ Trigger DAG** một lần.
-3. Đợi hai task nhập Oracle và CSV của Bronze xanh. Khi các task upstream xuất bản dataset thành công, Airflow sẽ tự tạo lượt chạy Silver và tiếp đó là Gold. Theo dõi lần lượt ba DAG trong Grid và đối chiếu email theo Run ID. [Airflow 2.9.3 — Data-aware scheduling](https://airflow.apache.org/docs/apache-airflow/2.9.3/authoring-and-scheduling/datasets.html#how-to-use-datasets-in-your-dags)
+1. Trong Airflow, bật **`sales_pipeline`** trước, sau đó bật **`customers_pipeline`**, **`stores_pipeline`**, **`products_pipeline`**. Mỗi bảng có 1 DAG chạy Bronze → Silver → Gold của chính nó; `sales_pipeline` chờ tín hiệu dataset của cả ba bảng kia nên cần bật trước.
+2. Với từng DAG `customers_pipeline`, `stores_pipeline`, `products_pipeline`: mở **Grid**, nếu scheduler chưa tạo run thì bấm **▶ Trigger DAG** một lần. Các job Spark chạy lần lượt (pool `spark` 1 slot) nên task chờ ở trạng thái `scheduled` là bình thường.
+3. Khi task `done` của cả ba DAG xanh, Airflow tự tạo lượt chạy `sales_pipeline` (Bronze sales → Silver sales → `dim_date` → `fact_sales` → `dim_customers`). Đối chiếu email theo Run ID. [Airflow 2.9.3 — Data-aware scheduling](https://airflow.apache.org/docs/apache-airflow/2.9.3/authoring-and-scheduling/datasets.html#how-to-use-datasets-in-your-dags)
 4. Khi Gold xanh, chạy câu SQL dưới đây. Với riêng bộ dữ liệu mẫu trên và volume mới, bảng `fact_sales` dự kiến có `2` dòng.
 
    ```powershell
@@ -276,7 +276,7 @@ Nếu dùng Superset, mở [Superset](http://localhost:8088), đăng nhập bằ
 |---|---|
 | `port is already allocated` | Xem dịch vụ nào chiếm cổng. Nếu đổi cổng host trong Compose, dùng cổng mới khi mở trình duyệt. Ví dụ đổi `8083:8080` thành `18083:8080` thì mở Airflow ở `localhost:18083`. |
 | Init container `Exited (1)` | Chạy `docker compose logs --tail 100 airflow-init` hoặc thay bằng `superset-init`. Sửa lỗi gốc rồi chạy lại lệnh khởi động ở bước 4. |
-| Airflow báo `No module named 'pipeline_alerts'` | Kiểm tra file `src/pipeline_alerts.py` có trong đúng thư mục đã clone. Chạy lại `airflow dags list-import-errors` như bước 4. |
+| Airflow báo `No module named 'dag_common'` | Kiểm tra file `infrastructure/airflow/plugins/dag_common.py` có trong đúng thư mục đã clone. Chạy lại `airflow dags list-import-errors` như bước 4. |
 | SMTP báo `535` | Kiểm tra Login và App Password đã nhập có đúng tài khoản Gmail, còn hiệu lực và đủ 16 ký tự liền nhau. Lưu lại Connection và trigger một run thử mới. |
 | SMTP báo hết thời gian kết nối | Kiểm tra mạng của Docker cho phép kết nối ra `smtp.gmail.com:587`. Với máy công ty, hỏi quản trị mạng xem cổng SMTP này có bị chặn hay không. |
 | SMTP còn là `mailpit` | Kiểm tra sáu dòng Gmail trong `.env` đã bỏ `#`. Sau khi các job hiện tại xong, chạy `docker compose up -d --no-deps airflow-scheduler airflow-webserver` để áp dụng thay đổi. |

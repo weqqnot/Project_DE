@@ -1,7 +1,7 @@
 """Ghi kết quả kiểm tra chất lượng dữ liệu cấp bảng / batch vào `lakehouse.audit.dq_check_results`.
 
 Khác common/dq.py (luật theo từng dòng -> quarantine), module này ghi chỉ số tổng hợp mỗi lần chạy:
-trùng khóa (DQ-02), đối soát / control totals (DQ-08), tỷ lệ NULL thuộc tính (DQ-10).
+trùng khóa (DQ-06), bản hiện tại (DQ-07) và đối soát / control totals (DQ-08).
 
 - 1 dòng = 1 check x 1 bảng x 1 batch (sheet audit_dq_check_results).
 - status: PASS | WARN | FAIL. Mặc định suy từ rows_failed: 0 -> PASS; > 0 -> FAIL nếu severity
@@ -10,7 +10,7 @@ trùng khóa (DQ-02), đối soát / control totals (DQ-08), tỷ lệ NULL thu�
 
 Cách dùng:
     dq = DqAuditLogger(ctx)
-    dq.add(layer="silver", table_name=t, rule_code="DQ-02", check_name="duplicate_pk_in_target",
+    dq.add(layer="silver", table_name=t, rule_code="DQ-06", check_name="duplicate_pk_in_target",
            severity=ERROR, metric_name="duplicate_keys", actual=0, rows_checked=n, rows_failed=0)
     dq.raise_if_failed(t)
     dq.flush(spark)   # gọi trước spark.stop(), cạnh run_log.flush
@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 from pyspark.sql import SparkSession
 
+from common.ddl import ensure_table
 from common.logger import get_logger
 from common.run_audit import RunContext
 
@@ -38,30 +39,7 @@ COLUMNS = [
     "rows_checked", "rows_failed", "sample_failed_keys", "details", "checked_at",
 ]
 
-DDL = """
-CREATE TABLE IF NOT EXISTS {table} (
-    dq_check_id        STRING    COMMENT 'UUIDv4 moi luot chay 1 check',
-    batch_id           STRING    COMMENT 'UUID lan chay batch, khop audit.etl_run_log.batch_id',
-    batch_code         STRING    COMMENT 'Ten ma lo (Airflow run_id), khop _batch_code',
-    layer              STRING    COMMENT 'bronze | silver | gold',
-    table_name         STRING    COMMENT 'Bang duoc kiem tra, vd lakehouse.silver.sales',
-    rule_code          STRING    COMMENT 'DQ-02 trung khoa | DQ-08 doi soat | DQ-10 ty le NULL',
-    check_name         STRING    COMMENT 'Ten check, vd duplicate_pk_in_target',
-    severity           STRING    COMMENT 'INFO | WARN | ERROR | BLOCKER',
-    status             STRING    COMMENT 'PASS | WARN | FAIL',
-    metric_name        STRING    COMMENT 'Ten chi so do',
-    expected_value     STRING    COMMENT 'Gia tri ky vong / tu tang truoc',
-    actual_value       STRING    COMMENT 'Gia tri do duoc',
-    variance_value     DOUBLE    COMMENT 'actual - expected (neu la so)',
-    rows_checked       BIGINT    COMMENT 'So dong / khoa tham gia kiem tra',
-    rows_failed        BIGINT    COMMENT 'So dong / khoa / nhom vi pham',
-    sample_failed_keys STRING    COMMENT 'JSON toi da 20 khoa vi pham',
-    details            STRING    COMMENT 'Ghi chu chi tiet',
-    checked_at         TIMESTAMP COMMENT 'Thoi diem kiem tra'
-) USING iceberg
-PARTITIONED BY (days(checked_at))
-TBLPROPERTIES ('format-version'='2')
-"""
+DQ_TABLE = "dq_check_results"  # DDL: src/sql/ddl/audit/dq_check_results.sql
 
 
 class DataQualityError(Exception):
@@ -107,7 +85,8 @@ def _sql_literal(v) -> str:
 class DqAuditLogger:
     def __init__(self, ctx: RunContext, catalog: str = "lakehouse"):
         self.ctx = ctx
-        self.table = f"{catalog}.audit.dq_check_results"
+        self.catalog = catalog
+        self.table = f"{catalog}.audit.{DQ_TABLE}"
         self.records: list[DqCheck] = []
 
     def add(self, *, layer: str, table_name: str, rule_code: str, check_name: str, severity: str,
@@ -146,8 +125,7 @@ class DqAuditLogger:
         if not self.records:
             return
         try:
-            spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {self.table.rsplit('.', 1)[0]}")
-            spark.sql(DDL.format(table=self.table))
+            ensure_table(spark, "audit", DQ_TABLE, self.catalog, "audit")
             rows = []
             for c in self.records:
                 values = [c.dq_check_id, self.ctx.batch_id, self.ctx.batch_code, c.layer, c.table_name, c.rule_code,

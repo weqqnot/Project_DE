@@ -37,7 +37,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     PYTHONPATH: /opt/airflow/src
-    AIRFLOW_ALERT_EMAIL_TO: "namiker2k4@gmail.com"
+    AIRFLOW_ALERT_EMAIL_TO: ${AIRFLOW_ALERT_EMAIL_TO:-alerts@example.com}
     AIRFLOW__EMAIL__EMAIL_BACKEND: "airflow.utils.email.send_email_smtp"
     AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
     AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
@@ -89,7 +89,6 @@ services:
       - "1521:1521"
     volumes:
       - oracle_data:/opt/oracle/oradata
-      # - ./infrastructure/oracle/init:/container-entrypoint-initdb.d
     healthcheck:
       test: [ "CMD", "healthcheck.sh" ]
       interval: 15s
@@ -220,7 +219,7 @@ services:
     networks:
       - lakehouse_net
 
-  # Apache Airflow — init (migrate DB + tạo admin), webserver, scheduler
+  # Apache Airflow — init (migrate DB + tạo pool + tạo admin), webserver, scheduler
   airflow-init:
     <<: *airflow-common
     container_name: airflow-init
@@ -233,6 +232,8 @@ services:
       - |
         set -e
         airflow db migrate
+        # Mọi job Spark (pool="spark" trong plugins/dag_common.py) chạy lần lượt: worker chỉ có 2 core / 2G
+        airflow pools set spark 1 "Worker Spark 2 core: chay lan luot"
         airflow users create \
           --username "${AIRFLOW_ADMIN_USER}" \
           --password "${AIRFLOW_ADMIN_PASSWORD}" \

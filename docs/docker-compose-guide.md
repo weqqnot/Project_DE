@@ -37,7 +37,7 @@ File này giải thích ý nghĩa các trường (field) được dùng trong `d
 ### 2.1. `oracle-db`
 Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeline ingest (Spark/Airflow) đọc dữ liệu đưa vào lakehouse.
 - `healthcheck` dùng chính script `healthcheck.sh` có sẵn trong image `gvenzl/oracle-xe`.
-- Thư mục `./infrastructure/oracle/init` được mount vào `/container-entrypoint-initdb.d` — các script `.sql`/`.sh` đặt ở đây sẽ tự chạy khi container khởi tạo lần đầu (tạo schema/bảng mẫu).
+- Bảng nguồn không tự tạo khi container khởi động: nạp 4 bảng mẫu theo [dung-may-moi.md](dung-may-moi.md) mục 7.1.
 - Volume `oracle_data` giữ lại datafile của Oracle qua các lần restart container.
 
 ### 2.2. `minio`

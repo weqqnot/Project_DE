@@ -1,6 +1,6 @@
 # Tổng hợp lỗi & cách fix — 27–29/11/2026
 
-Các lỗi gặp trong đợt rà soát hạ tầng và chạy pipeline bronze → silver → gold, kèm nguyên nhân, cách fix và trạng thái. Chi tiết thay đổi + kiểm chứng: [ha-tang-thay-doi-2026-11-29.md](ha-tang-thay-doi-2026-11-29.md). Lệnh theo dõi / debug: [lenh-van-hanh-giam-sat.md](lenh-van-hanh-giam-sat.md).
+Các lỗi gặp trong đợt rà soát hạ tầng và chạy pipeline bronze → silver → gold, kèm nguyên nhân, cách fix và trạng thái. Các file cấu hình đã đổi: mục G. Lệnh theo dõi / debug: [lenh-van-hanh-giam-sat.md](lenh-van-hanh-giam-sat.md).
 
 **Nhận xét chung:** phần lớn lỗi bắt nguồn từ 2 thứ — (1) **Iceberg 1.6.1 vectorized reader** (ban đầu nghĩ do executor Java 11, nhưng đã tái hiện cả trên Java 17 — xem #21), (2) **thiếu RAM** so với khối lượng nạp lần đầu. Lỗi hạ tầng (mục A–C) xử lý bằng cấu hình; lỗi gặp khi làm tầng Gold ở mục E. Kết quả chạy lại E2E: mục F.
 
@@ -35,7 +35,7 @@ Ký hiệu: ✅ đã xử lý · ⚠️ còn tồn đọng / cần lưu ý
 | 11 | `superset-init` thiếu `set -e` → lỗi migrate vẫn báo thành công | Thêm `set -e` | ✅ |
 | 12 | Catalog Trino `postgresql` dùng **superuser**, trỏ DB trống, không ai dùng | Xoá file catalog + các dòng docs liên quan | ✅ |
 | 13 | Comment sai về password Superset (nhắc biến `SUPERSET_DB_PASSWORD_URLENC` không tồn tại) | Đọc code: Superset 3.1 `unquote` URI khi migrate → sửa comment, ghi rõ chỉ dùng `[A-Za-z0-9_.-]` | ✅ |
-| 14 | Feature flag `ALERT_REPORTS` của Superset bật nhưng không có Celery worker/beat/Redis | Bỏ flag hoặc bổ sung service | ⚠️ Chưa làm |
+| 14 | Feature flag `ALERT_REPORTS` của Superset bật nhưng không có Celery worker/beat/Redis | Bổ sung `superset-worker`, `superset-beat`, `redis`, `mailpit` vào `docker-compose.yml` | ✅ |
 
 ## D. Bẫy vận hành (không phải bug nhưng dễ vấp)
 
@@ -75,8 +75,29 @@ Trigger tay `bronze_ingestion` → `silver_transformation` và `gold_serving` **
 
 | # | Quan sát | Ảnh hưởng | Hướng xử lý |
 |---|---|---|---|
-| 25 | Silver ghi `watermark_to = NULL` khi SKIPPED (bronze ghi `to = from`) | Audit không nhất quán giữa 2 tầng | `base_silver.py`: khi 0 dòng, gán `watermark_to` = mốc cũ |
-| 26 | Không có dữ liệu mới vẫn mất ~16 phút; Gold build lại toàn bộ dim mỗi lần (riêng `dim_customers` ~2.5 phút) | Tốn thời gian / RAM mỗi lần chạy | Bỏ qua build dim khi snapshot Silver nguồn không đổi; mỗi spark-submit tốn ~1 phút khởi động |
+| 25 | Silver ghi `watermark_to = NULL` khi SKIPPED (bronze ghi `to = from`) | Audit không nhất quán giữa 2 tầng | ✅ Đã sửa: `BaseSilver.count_new_rows` ghi `watermark_to` = mốc cũ khi 0 dòng |
+| 26 | Không có dữ liệu mới vẫn mất ~16 phút; Gold build lại toàn bộ dim mỗi lần (riêng `dim_customers` ~2.5 phút) | Tốn thời gian / RAM mỗi lần chạy | Một phần đã sửa: dim dùng `write_mode: upsert`, chỉ MERGE dòng thay đổi (không đổi → SKIPPED). Vẫn còn bước tính lại; mỗi spark-submit tốn ~1 phút khởi động |
+
+---
+
+## G. Thay đổi cấu hình hạ tầng (27–29/11)
+
+| File | Thay đổi | Lý do |
+|---|---|---|
+| `infrastructure/spark/conf/spark-defaults.conf` | `spark.sql.iceberg.vectorization.enabled=false` | Fix crash CSV (#1, #21) |
+| | `spark.executor.memory=2g` (mặc định 1g) | Fix OOM khi MERGE ghi Parquet (#4); worker cấp đúng 2G |
+| | Bỏ `hadoop-aws` + `aws-java-sdk-bundle` và khối `spark.hadoop.fs.s3a.*` | Iceberg dùng `S3FileIO`, không cần `s3a://`. Jar 430 MB → 78 MB (#6) |
+| | `spark.jars.ivy=/opt/airflow/.ivy2` (trước `/tmp/.ivy2`) | Cache jar trong named volume `airflow_ivy` (#7) |
+| `infrastructure/airflow/Dockerfile` | `RUN mkdir -p /opt/airflow/.ivy2` | Volume thuộc user `airflow`, spark-submit ghi được |
+| DAG silver (nay là `DAG_ARGS` trong `infrastructure/airflow/plugins/dag_common.py`) | `execution_timeout` 1h → 3h, `dagrun_timeout` 3h → 4h | Đủ thời gian cho lần nạp đầu (#3) |
+| `docker-compose.yml` | `spark-worker`: `SPARK_WORKER_OPTS=-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.appDataTtl=86400` | Tự xoá thư mục app đã kết thúc > 1 ngày (#6) |
+| | `AIRFLOW__WEBSERVER__WORKERS: 2` | Gunicorn 4 worker (~1.2 GB) → ~650–850 MB (#2) |
+| | Gom cấu hình lặp vào `x-spark-common`, `x-airflow-common`, `x-superset-common` | Rút gọn file, không đổi hành vi |
+| | Healthcheck `iceberg-rest`; `trino`, `airflow-scheduler` đợi `service_healthy`; `superset-init` thêm `set -e` | #10, #11 |
+| `infrastructure/trino/etc/catalog/postgresql.properties` | Xoá | #12 |
+| `infrastructure/trino/etc/jvm.config`, `config.properties` | `-Xmx2G` → `-Xmx1536M`; `query.max-memory` 2GB → 1GB, `query.max-memory-per-node` 1GB → 900MB | Giảm áp lực RAM (#2, #9); `max-memory-per-node` ≤ heap − 30% |
+
+Rollback: xoá dòng `spark.sql.iceberg.vectorization.enabled=false` / `spark.executor.memory=2g` trong `spark-defaults.conf` (áp dụng cho spark-submit kế tiếp, không cần restart).
 
 ---
 
@@ -85,10 +106,7 @@ Trigger tay `bronze_ingestion` → `silver_transformation` và `gold_serving` **
 | Việc | Ghi chú |
 |---|---|
 | Tăng RAM cho lần nạp lớn (#4, #9) | `.wslconfig` `memory=10GB`, `swap=4GB` → worker `--memory 4G` + `spark.executor.memory=3g` |
-| `ALERT_REPORTS` Superset (#14) | Bỏ flag hoặc thêm Celery + Redis |
 | Executor Java 11 vs driver Java 17 | Có thể đổi base image `apache/spark:3.5.5-java17` cho đồng nhất, nhưng **đổi Java một mình không đủ để bật lại vectorization** (#21 crash trên Java 17) — cần nâng Iceberg rồi test lại |
 | Trino 900MB/node không đủ cho truy vấn distinct trên fact 10M dòng (#22) | Làm mart tổng hợp (đợt 2 Gold) cho Superset |
-| Audit silver `watermark_to = NULL` khi SKIPPED (#25) | Sửa nhỏ trong `base_silver.py` |
-| Gold build lại dim dù Silver không đổi (#26) | Bỏ qua khi snapshot nguồn không đổi |
-| Password hardcode trong `spark-defaults.conf` và catalog Trino | Trino hỗ trợ `${ENV:VAR}`; Spark dùng env `AWS_ACCESS_KEY_ID/SECRET` |
+| Gold vẫn tính lại dim dù Silver không đổi (#26) | Bỏ qua bước tính khi snapshot nguồn không đổi |
 | Dọn Docker ngoài dự án (~20 GB image, volume project cũ 4.4 GB, build cache 1.1 GB) | Sau khi dọn compact `ext4.vhdx` của WSL mới trả dung lượng cho Windows |

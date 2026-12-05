@@ -18,5 +18,5 @@ Thumbs.db
 .vscode/
 .idea/
 
-.db_design_oracle.ipynb
+db_design_oracle.ipynb
 .claude

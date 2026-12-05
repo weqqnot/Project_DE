@@ -1,16 +1,15 @@
-"""Bronze sales_db + sales_csv -> lakehouse.silver.sales (chạy sau customers, stores, products)."""
+"""Bronze sales (oracle + csv) -> lakehouse.silver.sales (chạy sau customers, stores, products)."""
 
-from functools import reduce
-
-from pyspark.sql import Column, DataFrame, Window
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
 from common.dq import Rule, not_null
-from transform.base_silver import BaseSilver
+from transform.silver_runner import BaseSilver
 from transform.tables.stores import ONLINE_STORE_CODE, store_id_expr
 
 # (tiền tố cột, bảng master Silver) dùng cho tra FK
 MASTERS = [("customer", "customers"), ("store", "stores"), ("product", "products")]
+SCD2_MASTERS = {"customers", "stores", "products"}  # 1 mã có nhiều phiên bản -> chỉ tra trên dòng is_current
 
 
 def _hash(*cols) -> Column:
@@ -21,23 +20,21 @@ class SalesSilver(BaseSilver):
     @property
     def rules(self) -> list[Rule]:
         return [
-            *not_null("DQ-01", "order_number", "line_item", "order_date", "quantity",
+            *not_null("order_number", "line_item", "order_date", "quantity",
                       "customer_code", "store_code", "product_code"),
-            Rule("DQ-03", "quantity <= 0", F.col("quantity") <= 0),                                   # BR-07
-            Rule("DQ-04", "delivery_date < order_date", F.col("delivery_date") < F.col("order_date")),
+            Rule("DQ-02", "quantity <= 0", F.col("quantity") <= 0),
             *[Rule("DQ-05", f"{p}_code not found in silver.{d}",
                    F.col(f"{p}_id").isNull() & F.col(f"{p}_code").isNotNull())
-              for p, d in MASTERS],                                                                   # BR-08
-            Rule("DQ-09", "order lines differ in order_date/customer/store", ~F.col("_order_consistent")),
+              for p, d in MASTERS],
         ]
 
     def transform(self, df: DataFrame) -> DataFrame:
         src = F.col("_source_system")
         order_no = F.trim("order_number")
         store_code = F.col("store_key").cast("int")
-        online = store_code == ONLINE_STORE_CODE                                                    # BR-03
+        online = store_code == ONLINE_STORE_CODE
         order_date, delivery = F.col("order_date"), F.col("delivery_date")
-        effective = F.when(online, delivery).otherwise(order_date)                                  # BR-04
+        effective = F.when(online, delivery).otherwise(order_date)
 
         df = df.withColumns({
             "sales_line_id": _hash(src, order_no, F.col("line_item").cast("string")),
@@ -65,14 +62,13 @@ class SalesSilver(BaseSilver):
         ns = f"{self.cfg['catalog']}.{self.cfg['target_space']}"
         for prefix, master in MASTERS:
             id_col = f"{prefix}_id"
-            ids = self.spark.table(f"{ns}.{master}").select(F.col(id_col).alias(f"_ref_{id_col}"))
+            ids = self.spark.table(f"{ns}.{master}")
+            if master in SCD2_MASTERS:
+                ids = ids.filter("is_current")
+            ids = ids.select(F.col(id_col).alias(f"_ref_{id_col}"))
             if master != "customers":  # stores/products nhỏ -> broadcast
                 ids = F.broadcast(ids)
             df = (df.join(ids, F.col(f"_cand_{id_col}") == F.col(f"_ref_{id_col}"), "left")
                     .withColumnRenamed(f"_ref_{id_col}", id_col)
                     .drop(f"_cand_{id_col}"))
-
-        # DQ-09: mọi dòng của 1 đơn phải cùng ngày, khách, cửa hàng (so trong batch hiện tại)
-        w = Window.partitionBy("_source_system", "order_number")
-        same = [F.min(c).over(w) == F.max(c).over(w) for c in ("order_date", "customer_code", "store_code")]
-        return df.withColumn("_order_consistent", reduce(lambda a, b: a & b, same))
+        return df
