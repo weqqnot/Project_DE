@@ -1,6 +1,8 @@
 import os
 from superset.config import CeleryConfig
 
+from celery.schedules import crontab
+
 SECRET_KEY = os.environ.get("SUPERSET_SECRET_KEY")
 
 # SUPERSET_DB_PASSWORD khong duoc chua ky tu @ : / ? # (Superset/Alembic tu ghep lai URI, xem README muc 2)

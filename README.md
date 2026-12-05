@@ -2,21 +2,23 @@
 
 Airflow điều phối, Spark xử lý, Iceberg quản lý bảng, MinIO giữ tệp và Trino chạy SQL. Superset SQL Lab là nơi người dùng gửi và lưu câu truy vấn.
 
+Nếu dựng từ đầu, mở [hướng dẫn dựng và nghiệm thu trên Windows](docs/dung-may-moi.md). Mỗi bước có kết quả để đối chiếu.
+
 ```mermaid
 flowchart LR
     Source[Oracle và CSV] --> Spark
     Airflow -->|Gửi job| Spark
     Spark -->|Ghi Bronze, Silver, Gold| Iceberg
-    Iceberg -->|Lưu tệp| MinIO[MinIO · warehouse]
+    Iceberg -->|Lưu tệp| MinIO[MinIO · lakehouse]
     Trino -->|Đọc bảng| Iceberg
     SQLLab[Superset SQL Lab] -->|Gửi SQL| Trino
 ```
 
-Bronze tiếp nhận dữ liệu từ nguồn, Silver làm sạch và kiểm tra, Gold cung cấp bảng phục vụ nghiệp vụ. PostgreSQL lưu metadata của Airflow, Superset và danh mục Iceberg. Spark dùng tên catalog `lakehouse`, Trino dùng tên `iceberg`. Cả hai dùng chung danh mục Iceberg và bucket `warehouse`.
+Bronze tiếp nhận dữ liệu từ nguồn, Silver làm sạch và kiểm tra, Gold cung cấp bảng phục vụ nghiệp vụ. PostgreSQL lưu metadata của Airflow, Superset và danh mục Iceberg. Spark dùng tên catalog `lakehouse`, Trino dùng tên `iceberg`. Cả hai dùng chung danh mục Iceberg và bucket `lakehouse`.
 
 ## 1. Yêu cầu
 
-- Docker Desktop (đã bật WSL2 backend trên Windows), kèm sẵn Docker Compose.
+- Docker Desktop với WSL2 backend trên Windows và Docker Compose 2.24.0 trở lên.
 - RAM trống tối thiểu khoảng 8GB.
 
 ## 2. Cài đặt lần đầu sau khi clone
@@ -33,14 +35,20 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 > **Riêng `SUPERSET_DB_PASSWORD` — không được chứa ký tự `@ : / ? #`...** Password này bị nhúng vào connection string nội bộ của Superset; Superset/Alembic tự ghép lại chuỗi này ở nhiều điểm mà không có cách override từ bên ngoài, nên ký tự URL-reserved sẽ làm vỡ kết nối tới Postgres (chi tiết xem [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) mục 2). `AIRFLOW_DB_PASSWORD` không bị giới hạn này (đã tự xử lý qua script `render_db_conn.py`).
 
+Nếu đã chạy bản cũ dùng bucket `warehouse`, đọc [quy trình chuyển kho lưu trữ](docs/huong-dan-chay-ha-tang.md#8-chuyển-dữ-liệu-từ-bucket-warehouse) trước khi áp dụng cấu hình mới.
+
 ## 3. Chạy hạ tầng
+
+Trước lần khởi động đầu tiên trên mỗi máy, tạo chứng chỉ và tài khoản Trino theo [bước chuẩn bị xác thực](docs/xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ).
 
 ```powershell
 docker compose config --quiet
-docker compose up -d
+docker compose up -d --build oracle-db spark-worker trino airflow-scheduler airflow-webserver superset mailpit
 ```
 
 Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải image và thư viện Spark. Cache thư viện được giữ trong volume `airflow_ivy`. Khi stack sẵn sàng, các dịch vụ dài hạn ở trạng thái `Up`, còn `airflow-init` và `superset-init` kết thúc với mã `0`.
+
+Lệnh trên bật luồng pipeline, SQL Lab và Mailpit. Nếu cần lịch báo cáo định kỳ, làm theo mục Superset Reports trong [hướng dẫn Windows](docs/dung-may-moi.md#9-bật-superset-reports-nếu-demo-có-báo-cáo-định-kỳ).
 
 ```powershell
 docker compose ps -a
@@ -59,11 +67,11 @@ Dùng `docker compose stop` khi cần dừng và giữ dữ liệu. `docker comp
 |---|---|
 | MinIO Console | http://localhost:9001 |
 | Spark Master UI | http://localhost:8080 |
-| Trino UI | http://localhost:8082 |
+| Trino UI | https://localhost:8082 |
 | Airflow Webserver | http://localhost:8083 |
 | Superset | http://localhost:8088 |
 
-Port ghi thẳng trong `docker-compose.yml` (mục `ports`). Tài khoản đăng nhập từng service xem trong `.env` (các biến `*_ADMIN_USER` / `*_ADMIN_PASSWORD`, `*_ROOT_USER` / `*_ROOT_PASSWORD`).
+Port được khai báo trong `docker-compose.yml` (mục `ports`). Tài khoản Trino và cách nhập chứng chỉ lab được mô tả trong [hướng dẫn xác thực Trino](docs/xac-thuc-trino.md). Tài khoản các service khác xem trong `.env` (các biến `*_ADMIN_USER` / `*_ADMIN_PASSWORD`, `*_ROOT_USER` / `*_ROOT_PASSWORD`).
 
 ## 5. Cấu trúc thư mục
 
@@ -99,7 +107,8 @@ Thêm bảng mới không cần sửa runner: khai báo trong `src/config/<tần
 
 ## 6. Tài liệu chi tiết
 
-- [Dựng Project DE trên máy Windows mới](docs/dung-may-moi.md) — từ cài Docker đến chạy pipeline và nhận thông báo Gmail.
+- [Dựng và nghiệm thu Project DE trên Windows](docs/dung-may-moi.md) — kiểm tra kết nối, nạp hai nguồn, chạy lại và đối chiếu kết quả.
+- [Xác thực Trino bằng tên người dùng và mật khẩu](docs/xac-thuc-trino.md) — tạo tài khoản, bật HTTPS, kiểm tra CLI và nối Superset.
 - [docs/docker-compose-guide.md](docs/docker-compose-guide.md) — ý nghĩa các trường cấu hình (`environment`, `depends_on`, `healthcheck`...) và vai trò từng service trong `docker-compose.yml`.
 - [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) — hướng dẫn chạy từng bước, bảng truy cập đầy đủ, cách dừng/xoá, lỗi thường gặp.
 - [docs/lenh-van-hanh-giam-sat.md](docs/lenh-van-hanh-giam-sat.md) — lệnh theo dõi RAM/CPU, thời gian chạy job, tìm task lỗi, xoá dữ liệu để nạp lại.

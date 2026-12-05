@@ -28,8 +28,20 @@ import argparse
 import sys
 from pathlib import Path
 
+<<<<<<< HEAD
 from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
+=======
+from common.config_loader import load_table_configs
+from common.dq_audit import DQAuditLogger
+from common.logger import get_logger
+from common.run_audit import RunAuditLogger, RunContext, add_run_context_args
+from common.spark_session import get_spark_session
+from transform.tables.customers import CustomersSilver
+from transform.tables.products import ProductsSilver
+from transform.tables.sales import SalesSilver
+from transform.tables.stores import StoresSilver
+>>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
 
 from common.config_loader import load_job_class, load_table_configs
 from common.ddl import ensure_table, require_columns
@@ -286,8 +298,18 @@ def main() -> None:
     args = parse_args([cfg["name"] for cfg in configs])
 
     ctx = RunContext.from_args(args, job_name="silver_runner")
+<<<<<<< HEAD
     logger.extra["batch_id"] = ctx.batch_code  # để mỗi dòng log có mã lần chạy
     logger.info(f"batch_code={ctx.batch_code} batch_id={ctx.batch_id}")
+=======
+    run_log = RunAuditLogger(ctx)
+    dq_logger = DQAuditLogger(ctx.batch_id, ctx.batch_code)
+
+    configs = [c for c in load_table_configs(args.config) if not args.tables or c["name"] in args.tables]
+    if not configs:
+        logger.info("Không có bảng Silver nào cần chạy")
+        return
+>>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
 
     run_log = RunAuditLogger(ctx)  # nhật ký chạy -> audit.etl_run_log
     dq_log = DqAuditLogger(ctx)    # kết quả kiểm tra -> audit.dq_check_results
@@ -307,16 +329,25 @@ def main() -> None:
                 continue
 
             try:
+<<<<<<< HEAD
                 table_class = load_job_class(cfg)  # vd transform.tables.sales.SalesSilver
                 table_class(spark, cfg).run(run_log, dq_log)
+=======
+                JOBS[name](spark, cfg).run(run_log, dq_logger)
+>>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
             except Exception:
                 # Một bảng lỗi thì ghi nhận rồi chạy tiếp các bảng còn lại
                 logger.exception(f"[{name}] Chạy lỗi")
                 failed_tables.append(name)
     finally:
+<<<<<<< HEAD
         # Luôn ghi nhật ký, kể cả khi có bảng lỗi
         run_log.flush(spark)
         dq_log.flush(spark)
+=======
+        run_log.flush(spark)  # luôn ghi audit trước khi dừng Spark
+        dq_logger.flush(spark)
+>>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
         spark.stop()
 
     if failed_tables:

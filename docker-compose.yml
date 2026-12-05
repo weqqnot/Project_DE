@@ -51,12 +51,18 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__WORKERS: 2
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
+    # 1. Thư mục DAG chính
     - ./infrastructure/airflow/dags:/opt/airflow/dags
-    - ./tests/dags:/opt/airflow/dags/connectivity_tests
+    # 2. Thư mục DAG test: mount vào thư mục con /opt/airflow/dags/dataops_task1
+    - ./tests/dataops_task1/dags:/opt/airflow/dags/dataops_task1
     - ./infrastructure/airflow/logs:/opt/airflow/logs
+    - ./tests/dataops_task1/logs:/opt/airflow/logs/dataops_task1
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
     - ./tests/jobs:/opt/airflow/jobs
+    - ./tests/dataops_task1:/opt/airflow/dataops_task1
+    - ./tests/gold:/opt/airflow/gold
+    - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
     - ./infrastructure/spark/conf:/opt/spark/conf
     - ./data:/opt/airflow/data:ro
@@ -106,7 +112,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_DEFAULT_BUCKETS: warehouse
+      MINIO_DEFAULT_BUCKETS: lakehouse
       MINIO_BROWSER: "on"
     ports:
       - "9000:9000"
@@ -133,6 +139,11 @@ services:
       # Gia tri lay tu .env; truyen vao container de init/01-init-databases.sh dung khi CREATE USER airflow/superset/iceberg
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
+<<<<<<< HEAD
+=======
+      ICEBERG_CATALOG_DB: iceberg_catalog_lakehouse
+      ICEBERG_CATALOG_DB_USER: iceberg
+>>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
       - "5432:5432"
@@ -158,11 +169,21 @@ services:
       minio:
         condition: service_healthy
     environment:
+<<<<<<< HEAD
       <<: *s3-env
       CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog
       CATALOG_JDBC_USER: iceberg
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
       CATALOG_WAREHOUSE: s3://warehouse/
+=======
+      CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
+      CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog_lakehouse
+      CATALOG_JDBC_USER: iceberg
+      CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
+      # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
+      CATALOG_WAREHOUSE: s3://lakehouse/
+      # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
+>>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
@@ -205,6 +226,10 @@ services:
     image: trinodb/trino:455
     container_name: trino
     restart: unless-stopped
+    env_file:
+      # Allow Compose commands for other services before Trino is initialized.
+      - path: ./infrastructure/trino/.auth/trino.env
+        required: false
     depends_on:
       iceberg-rest:
         condition: service_healthy
@@ -213,9 +238,10 @@ services:
       ORACLE_APP_USER: ${ORACLE_APP_USER}
       ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8443"
     volumes:
-      - ./infrastructure/trino/etc:/etc/trino
+      - ./infrastructure/trino/etc:/etc/trino:ro
+      - ./infrastructure/trino/.auth/files:/run/trino-auth:ro
     networks:
       - lakehouse_net
 
@@ -301,43 +327,44 @@ services:
     ports:
       - "8088:8088"
 
+  # Redis — message broker cho Superset Alerts & Reports (Luong 3)
   redis:
-    image: redis:7.4.12-alpine
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
     networks:
       - lakehouse_net
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
-  mailpit:
-    image: axllent/mailpit:v1.34.1
-    networks:
-      - lakehouse_net
-    ports:
-      - "127.0.0.1:8025:8025"
-
+  # Superset Celery Worker & Beat (Luong 3)
   superset-worker:
     <<: *superset-common
+    container_name: superset-worker
+    restart: unless-stopped
     depends_on:
-      superset:
-        condition: service_healthy
+      superset-init:
+        condition: service_completed_successfully
       redis:
-        condition: service_healthy
-      mailpit:
         condition: service_started
-    command: [ "celery", "-A", "superset.tasks.celery_app:app", "worker", "-l", "INFO", "-c", "2" ]
-    healthcheck:
-      disable: true
+    command: [ "celery", "--app=superset.tasks.celery_app:app", "worker", "-O", "fair", "-c", "2" ]
 
   superset-beat:
     <<: *superset-common
+    container_name: superset-beat
+    restart: unless-stopped
     depends_on:
+      superset-init:
+        condition: service_completed_successfully
       redis:
-        condition: service_healthy
-      superset-worker:
         condition: service_started
-    command: [ "celery", "-A", "superset.tasks.celery_app:app", "beat", "-l", "INFO", "-s", "/tmp/celerybeat-schedule" ]
-    healthcheck:
-      disable: true
+    command: [ "celery", "--app=superset.tasks.celery_app:app", "beat", "--pidfile=/tmp/celerybeat.pid", "-s", "/tmp/celerybeat-schedule" ]
+
+  # Mailpit — SMTP server & Web UI xem email báo cáo / cảnh báo local
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    restart: unless-stopped
+    networks:
+      - lakehouse_net
+    ports:
+      - "8025:8025" # Web UI: http://localhost:8025
+      - "1025:1025" # SMTP: mailpit:1025
