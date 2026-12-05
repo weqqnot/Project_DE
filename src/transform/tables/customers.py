@@ -1,10 +1,10 @@
-"""Bronze customers_db + customers_csv -> lakehouse.silver.customers."""
+"""Bronze customers (oracle + csv) -> lakehouse.silver.customers."""
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from common.dq import WARN, Rule, not_null
-from transform.base_silver import BaseSilver
+from common.dq import Rule, not_null
+from transform.silver_runner import BaseSilver
 
 # F04: độ dài chuẩn mã bưu chính để LPAD số 0 đầu bị mất
 ZIP_LENGTH = {"United States": 5, "Germany": 5, "France": 5, "Italy": 5, "Australia": 4}
@@ -18,12 +18,7 @@ def _trim(col: str):
 class CustomersSilver(BaseSilver):
     @property
     def rules(self) -> list[Rule]:
-        return [
-            *not_null("DQ-01", "customer_code", "name"),
-            Rule("DQ-06", "birthday > current_date", F.col("birthday") > F.current_date()),
-            Rule("F03", "U+FFFD encoding in name/city/state",
-                 F.concat_ws("", "name", "city", "state").contains("�"), severity=WARN),
-        ]
+        return not_null("customer_code", "name")
 
     def transform(self, df: DataFrame) -> DataFrame:
         gender = F.initcap(_trim("gender"))

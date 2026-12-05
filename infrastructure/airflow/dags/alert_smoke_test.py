@@ -1,9 +1,11 @@
+"""Kiểm tra email cảnh báo: chạy tay với conf {"mode": "success" | "failed" | "killed"} rồi xem thư ở Mailpit / hộp thư nhận."""
+
 import pendulum
 
 from airflow import DAG
 from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
-from pipeline_alerts import notify_failure, notify_success
+from dag_common import notify_failure, notify_success
 
 
 with DAG(

@@ -1,21 +1,21 @@
-"""Bronze products_db + products_csv -> lakehouse.silver.products."""
+"""Bronze products (oracle + csv) -> lakehouse.silver.products."""
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from common.dq import Rule, not_null
-from transform.base_silver import BaseSilver
+from transform.silver_runner import BaseSilver
 
 
 class ProductsSilver(BaseSilver):
     @property
     def rules(self) -> list[Rule]:
         return [
-            *not_null("DQ-01", "product_code", "product_name", "unit_cost_usd", "unit_price_usd",
+            *not_null("product_code", "product_name", "unit_cost_usd", "unit_price_usd",
                       "subcategory_key", "subcategory", "category_key", "category"),
-            Rule("DQ-06", "unit_price_usd <= 0", F.col("unit_price_usd") <= 0),                     # BR-06
-            Rule("DQ-06", "unit_cost_usd < 0", F.col("unit_cost_usd") < 0),
-            Rule("DQ-06", "unit_cost_usd > unit_price_usd", F.col("unit_cost_usd") > F.col("unit_price_usd")),
+            Rule("DQ-02", "unit_price_usd <= 0", F.col("unit_price_usd") <= 0),                     # BR-06
+            Rule("DQ-02", "unit_cost_usd < 0", F.col("unit_cost_usd") < 0),
+            Rule("DQ-03", "unit_cost_usd > unit_price_usd", F.col("unit_cost_usd") > F.col("unit_price_usd")),
         ]
 
     def transform(self, df: DataFrame) -> DataFrame:
@@ -32,7 +32,7 @@ class ProductsSilver(BaseSilver):
             "unit_cost_usd": cost,
             "unit_price_usd": price,
             "unit_margin_usd": margin,
-            "margin_pct": F.when(price > 0, margin / price).cast("decimal(7,4)"),               # price <= 0 bị DQ-06 chặn
+            "margin_pct": F.when(price > 0, margin / price).cast("decimal(7,4)"),               # price <= 0 bị DQ-02 chặn
             "price_tier": F.when(price < 50, "BUDGET")                                          # BR-11
                            .when(price < 500, "MID_RANGE")
                            .when(price >= 500, "PREMIUM"),

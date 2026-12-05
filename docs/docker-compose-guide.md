@@ -37,7 +37,7 @@ File này giải thích ý nghĩa các trường (field) được dùng trong `d
 ### 2.1. `oracle-db`
 Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeline ingest (Spark/Airflow) đọc dữ liệu đưa vào lakehouse.
 - `healthcheck` dùng chính script `healthcheck.sh` có sẵn trong image `gvenzl/oracle-xe`.
-- Thư mục `./infrastructure/oracle/init` được mount vào `/container-entrypoint-initdb.d` — các script `.sql`/`.sh` đặt ở đây sẽ tự chạy khi container khởi tạo lần đầu (tạo schema/bảng mẫu).
+- Bảng nguồn không tự tạo khi container khởi động: nạp 4 bảng mẫu theo [dung-may-moi.md](dung-may-moi.md) mục 7.1.
 - Volume `oracle_data` giữ lại datafile của Oracle qua các lần restart container.
 
 ### 2.2. `minio`
@@ -56,23 +56,25 @@ Database quan hệ dùng làm **metadata store chung** cho 3 thành phần: meta
 
 ### 2.4. `iceberg-rest`
 Iceberg REST Catalog — service trung gian quản lý **metadata của table Iceberg** (schema, snapshot, partition...), được Spark và Trino cùng gọi tới để biết cấu trúc/đọc-viết table.
-- `CATALOG_CATALOG__IMPL=...JdbcCatalog`: chọn backend lưu catalog là JDBC (ghi vào Postgres) thay vì lưu trong memory.
-- `CATALOG_URI`: connection string tới DB `iceberg_catalog_lakehouse` trên Postgres.
-- `CATALOG_WAREHOUSE`: đường dẫn S3 gốc (`s3://lakehouse/`) nơi data file thực tế được ghi — chính là bucket được MinIO tự tạo lúc khởi động (`MINIO_DEFAULT_BUCKETS`).
-- `CATALOG_IO__IMPL` + các biến `AWS_*`, `CATALOG_S3_*`: cấu hình để Iceberg biết cách kết nối tới MinIO như một S3 endpoint (MinIO tương thích S3 API nên dùng chung S3FileIO của Iceberg).
+- Biến `CATALOG_*` được image đổi thành catalog property (`CATALOG_S3_PATH__STYLE__ACCESS` → `s3.path-style-access`). `CATALOG_CATALOG__IMPL=...JdbcCatalog`: lưu catalog trong Postgres thay vì trong bộ nhớ.
+- `CATALOG_URI`: connection string tới DB `iceberg_catalog_lakehouse` trên Postgres (tạo bởi `infrastructure/postgres/init/01-init-databases.sh`).
+- `CATALOG_WAREHOUSE`: đường dẫn S3 gốc (`s3://lakehouse/`) nơi data file thực tế được ghi — chính là bucket được MinIO tự tạo lúc khởi động (`MINIO_DEFAULT_BUCKETS`). Spark/Trino không cần khai báo lại warehouse vì location của table do server cấp.
+- `CATALOG_IO__IMPL` + `CATALOG_S3_*` + khối `x-s3-env` (`AWS_*`): server tự ghi `metadata.json` lên MinIO nên cần cấu hình S3 riêng. Endpoint `/v1/config` của image trả về rỗng, tức không đẩy cấu hình S3 xuống client — Spark và Trino vẫn phải có `s3.endpoint`/`path-style-access` của mình.
 - Phải chờ cả `postgres` (có DB để lưu catalog) và `minio` (bucket đã tồn tại) healthy.
 
 ### 2.5. `spark-master` / `spark-worker`
 Cluster Spark ở mode tối giản (1 master + 1 worker), dùng để chạy job đọc/transform/viết dữ liệu vào table Iceberg qua REST catalog ở trên. Dùng image **chính thức** `apache/spark:3.5.5` (Apache Software Foundation publish, không bị khoá pull như Bitnami/MinIO), build thêm qua `infrastructure/spark/Dockerfile` thành image `lakehouse-spark:3.5.5`.
 - Không dùng `SPARK_MODE` như Bitnami — image chính thức không có entrypoint tự detect master/worker, nên `command:` gọi thẳng `spark-class org.apache.spark.deploy.master.Master` (hoặc `...worker.Worker`) kèm flag `--host` (master) hay `--cores 2 --memory 2G` (worker), và địa chỉ master `spark://spark-master:7077` được truyền thẳng làm tham số cuối của `spark-worker`.
-- Cả hai cùng mount `./infrastructure/spark/conf` vào `/opt/spark/conf` (path của image chính thức, khác `/opt/bitnami/spark/conf` của Bitnami trước đây) — nơi đặt `spark-defaults.conf` khai báo package Iceberg/S3 và thông tin catalog.
+- `spark-defaults.conf` là cấu hình phía client, chỉ mount vào container Airflow (nơi chạy `spark-submit`, qua `SPARK_CONF_DIR`); master/worker không đọc nó nên không mount. Executor nhận conf từ driver.
+- `spark-worker` có khối `x-s3-env`: executor là process con của worker nên kế thừa `AWS_*`, S3FileIO đọc credential/region từ đó. `spark-worker` mount thêm `./data` vì job bronze CSV đọc file local trên executor.
 - **`infrastructure/spark/Dockerfile`**: image gốc `apache/spark:3.5.5` chạy Ubuntu 20.04 kèm Python 3.8 mặc định, trong khi driver Spark (chạy từ container Airflow, deploy-mode `client`) dùng Python 3.12 — PySpark bắt buộc driver/executor phải khớp **minor version** Python, nếu không sẽ lỗi `PYTHON_VERSION_MISMATCH`. Dockerfile này build thêm Python 3.12 từ source (tải trực tiếp từ python.org, không dùng PPA deadsnakes vì từng gặp PPA resolve nhầm gói không liên quan trên Ubuntu 20.04) và cài vào `/usr/local/bin/python3.12`.
 - Chỉ build Python vào image là **chưa đủ** — phải khai báo thêm Spark conf `spark.pyspark.python=/usr/local/bin/python3.12` ở phía job submit (xem `tests/dags/*.py`, dùng tham số `conf` của `SparkSubmitOperator`) để driver chỉ định đúng executable này cho executor dùng. PySpark **không tự đọc** biến môi trường `PYSPARK_PYTHON`/`spark.executorEnv.PYSPARK_PYTHON` đặt sẵn trong image executor — giá trị thực sự được dùng đến từ Spark conf `spark.pyspark.python` do driver truyền xuống lúc submit job.
 
 ### 2.6. `trino`
 Trino chạy câu SQL cho Superset và người dùng trực tiếp. Hai catalog của dự án là `iceberg` để đọc bảng qua `iceberg-rest` và `oracle` để kiểm tra nguồn Oracle.
-- Cấu hình catalog, JVM và node được mount từ `./infrastructure/trino/etc` vào `/etc/trino`. `env_file` nạp shared secret, còn mount `/run/trino-auth` cấp tệp mã băm mật khẩu và chứng chỉ. Docker công bố HTTPS ở `localhost:8082`, còn Superset gọi `trino:8443`. [Hướng dẫn xác thực Trino](xac-thuc-trino.md)
-- `depends_on.iceberg-rest.condition: service_healthy` yêu cầu healthcheck của Iceberg REST thành công trước khi Compose khởi động Trino.
+- Cấu hình catalog, JVM và node được mount từ `./infrastructure/trino/etc` vào `/etc/trino`. Credential không ghi trong file: catalog đọc `${ENV:AWS_ACCESS_KEY_ID}`, `${ENV:ORACLE_APP_USER}`... từ `environment` của container.
+- `env_file` nạp shared secret, còn mount `/run/trino-auth` cấp tệp mã băm mật khẩu và chứng chỉ. Docker công bố HTTPS ở `localhost:8082`, còn Superset gọi `trino:8443`. [Hướng dẫn xác thực Trino](xac-thuc-trino.md)
+- `depends_on.iceberg-rest.condition: service_healthy`: chờ REST catalog trả `200` ở `/v1/config` rồi mới start.
 
 ### 2.7. `airflow-init` / `airflow-webserver` / `airflow-scheduler`
 Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dockerfile` thành `lakehouse-airflow:2.9.3`) nhưng đóng 3 vai trò khác nhau trong một cụm Airflow chạy `LocalExecutor`:
@@ -81,10 +83,11 @@ Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dock
 - **`airflow-webserver`**: chạy UI quản trị Airflow, expose cổng `8083` ra ngoài; có `healthcheck` gọi endpoint `/health`.
 - **`airflow-scheduler`**: tiến trình lập lịch, quét `dags/` và kích hoạt task — không cần expose port vì không có giao diện riêng.
 - `AIRFLOW__CORE__EXECUTOR=LocalExecutor`: chạy task trực tiếp trên máy chạy scheduler (không cần Celery/Redis) — phù hợp quy mô dev/demo.
-- `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py`: thay vì ghép thẳng connection string trong YAML (`...@${AIRFLOW_DB_PASSWORD}@postgres...`), dùng cơ chế `_CMD` của Airflow để gọi script Python tự `urllib.parse.quote_plus` user/password trước khi build URI. Lý do: nếu `AIRFLOW_DB_PASSWORD` chứa ký tự URL-reserved (`@`, `:`...), ghép thẳng trong YAML sẽ làm vỡ connection string (lỗi thật đã gặp: `could not translate host name "...@postgres"`). Script đọc 3 biến `AIRFLOW_DB_USER`/`AIRFLOW_DB_PASSWORD`/`AIRFLOW_DB` được khai báo thêm trong cùng khối `environment` để dùng `os.environ`. Đây là nơi Airflow lưu toàn bộ metadata (DAG run, task instance, connection, variable...).
+- `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py`: thay vì ghép thẳng connection string trong YAML (`...@${AIRFLOW_DB_PASSWORD}@postgres...`), dùng cơ chế `_CMD` của Airflow để gọi script Python tự `urllib.parse.quote_plus` user/password trước khi build URI. Lý do: nếu `AIRFLOW_DB_PASSWORD` chứa ký tự URL-reserved (`@`, `:`...), ghép thẳng trong YAML sẽ làm vỡ connection string (lỗi thật đã gặp: `could not translate host name "...@postgres"`). Script chỉ đọc `AIRFLOW_DB_PASSWORD` từ env; user và tên DB (`airflow`) là hằng số trong script. Đây là nơi Airflow lưu toàn bộ metadata (DAG run, task instance, connection, variable...).
 - Khối `x-airflow-common` dùng chung cho cả ba service qua `<<: *airflow-common`, gồm kết nối metadata, biến môi trường và các thư mục được mount.
 - Cả 3 cùng mount `dags/`, `logs/`, `plugins/`, `config/` từ `./infrastructure/airflow/` — DAG viết ra ở đây sẽ được cả scheduler và webserver thấy.
 - Webserver và scheduler đều đợi `airflow-init` thoát mã `0`. Scheduler còn đợi Iceberg REST qua healthcheck để sẵn sàng khi gọi job Spark.
+- `airflow-init` tạo pool `spark` 1 slot (`airflow pools set spark 1 ...`): mọi task Spark (`pool="spark"` trong `plugins/dag_common.py`) chạy lần lượt vì worker chỉ có 2 core / 2G.
 
 ### 2.8. `superset-init` / `superset`
 Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfile` thành `lakehouse-superset:3.1.0`), mô hình init-job + service tương tự Airflow:

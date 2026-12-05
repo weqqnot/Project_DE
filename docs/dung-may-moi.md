@@ -24,7 +24,7 @@ PostgreSQL giữ metadata của Airflow, Superset và Iceberg Catalog.
 | Chỗ điền cấu hình riêng của máy | [Mẫu .env](../.env.example) |
 | Spark kết nối Iceberg, MinIO và dùng bao nhiêu RAM | [spark-defaults.conf](../infrastructure/spark/conf/spark-defaults.conf) |
 | Trino kết nối nguồn nào | [Catalog Iceberg](../infrastructure/trino/etc/catalog/iceberg.properties), [catalog Oracle](../infrastructure/trino/etc/catalog/oracle.properties) |
-| Airflow gửi job gì và vì sao Silver, Gold tự chạy | [Bronze](../infrastructure/airflow/dags/bronze_ingestion_dag.py), [Silver](../infrastructure/airflow/dags/silver_transformation_dag.py), [Gold](../infrastructure/airflow/dags/gold_serving_dag.py) |
+| Airflow gửi job gì và vì sao `sales_pipeline` tự chạy | [Phần dùng chung](../infrastructure/airflow/plugins/dag_common.py), [customers](../infrastructure/airflow/dags/customers_pipeline.py), [stores](../infrastructure/airflow/dags/stores_pipeline.py), [products](../infrastructure/airflow/dags/products_pipeline.py), [sales](../infrastructure/airflow/dags/sales_pipeline.py) |
 
 ## 1. Chuẩn bị Windows và Docker
 
@@ -93,13 +93,13 @@ Kiểm tra scheduler, tình trạng đọc DAG, pool và bucket bằng PowerShel
 ```powershell
 docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
 docker compose exec -T airflow-scheduler airflow dags list-import-errors -o table
-docker compose exec -T airflow-scheduler airflow pools get default_pool
+docker compose exec -T airflow-scheduler airflow pools get spark
 docker compose exec -T minio mc ls local
 ```
 
-**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có `default_pool` và MinIO có bucket `lakehouse`. Trong Airflow, giữ `bronze_ingestion`, `silver_transformation` và `gold_serving` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
+**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có pool `spark` 1 slot (các job Spark chạy lần lượt) và MinIO có bucket `lakehouse`. Trong Airflow, giữ `customers_pipeline`, `stores_pipeline`, `products_pipeline` và `sales_pipeline` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
 
-Lần dựng đầu, container scheduler có thể đã hiện `Up` trước khi gửi heartbeat. Nếu `airflow jobs check` báo `No alive jobs found`, đợi rồi kiểm tra lại. Chạy pipeline sau khi scheduler đã gửi heartbeat và cả ba DAG nghiệp vụ đã xuất hiện trong Airflow.
+Lần dựng đầu, container scheduler có thể đã hiện `Up` trước khi gửi heartbeat. Nếu `airflow jobs check` báo `No alive jobs found`, đợi rồi kiểm tra lại. Chạy pipeline sau khi scheduler đã gửi heartbeat và cả bốn DAG nghiệp vụ đã xuất hiện trong Airflow.
 
 ## 4. Kiểm tra đường đi Spark → Iceberg → MinIO → Trino
 
@@ -119,7 +119,7 @@ ORDER BY step;
 
 ## 5. Chuẩn bị Oracle và CSV
 
-Bronze đọc **cả hai nguồn**. Oracle cần bốn bảng `CUSTOMERS`, `PRODUCTS`, `STORES`, `SALES` trong schema `LAKEHOUSE` tại `XEPDB1`. CSV cần bốn thư mục `data/customers`, `data/products`, `data/stores`, `data/sales`, mỗi thư mục có file đặt tên `YYYY-MM-DD.csv`. Nếu đã được bàn giao bản dữ liệu thực, nạp các bảng Oracle và chép CSV theo cấu trúc đó. Dùng cấu trúc cột trong repo để đối chiếu. [Cấu hình nguồn Oracle](../src/config/bronze_tables.yaml) · [Cấu hình nguồn CSV](../src/config/bronze_csv_tables.yaml) · [Schema cột Bronze](../src/config/bronze_schemas.yaml)
+Bronze đọc **cả hai nguồn**. Oracle cần bốn bảng `CUSTOMERS`, `PRODUCTS`, `STORES`, `SALES` trong schema `LAKEHOUSE` tại `XEPDB1`. CSV cần bốn thư mục `data/customers`, `data/products`, `data/stores`, `data/sales`, mỗi thư mục có file đặt tên `YYYY-MM-DD.csv`. Nếu đã được bàn giao bản dữ liệu thực, nạp các bảng Oracle và chép CSV theo cấu trúc đó. Dùng cấu trúc cột trong repo để đối chiếu. [Cấu hình nguồn Oracle và CSV](../src/config/bronze_tables.yaml) · [DDL cột Bronze](../src/sql/ddl/bronze/)
 
 Nếu chỉ cần chạy thử toàn pipeline, dùng hai khối dưới đây trên **máy lab mới**, với `ORACLE_APP_USER=lakehouse` như `.env.example`. Các tên và giao dịch trong mẫu là dữ liệu giả. Nếu bảng Oracle đã có dữ liệu, bỏ qua cả hai khối và dùng bộ dữ liệu đã bàn giao.
 
@@ -189,7 +189,7 @@ EXIT SUCCESS
 '@ | docker compose exec -T oracle-db sqlplus -L -s / as sysdba
 ```
 
-**Kết quả cần thấy** là `ROW_COUNT` bằng `1` cho cả bốn bảng. Nếu có dòng `ORA-...`, xử lý lỗi đó trước khi đi tiếp. Giữ nguyên dấu ngoặc kép quanh tên các cột, vì bước nạp Oracle dùng chính xác tên cột chữ thường để đọc `updated_at`. [Mã nạp Oracle và watermark](../src/ingestion/oracle_ingestor.py)
+**Kết quả cần thấy** là `ROW_COUNT` bằng `1` cho cả bốn bảng. Nếu có dòng `ORA-...`, xử lý lỗi đó trước khi đi tiếp. Giữ nguyên dấu ngoặc kép quanh tên các cột, vì bước nạp Oracle dùng chính xác tên cột chữ thường để đọc `updated_at`. [Mã nạp Oracle và watermark](../src/ingestion/bronze_ingestor.py)
 
 ### 5.2. Tạo bốn file CSV mẫu
 
@@ -229,7 +229,7 @@ order_number,line_item,order_date,delivery_date,customer_key,store_key,product_k
 Get-ChildItem -Path data -Recurse -Filter 2026-01-02.csv | Select-Object -ExpandProperty FullName
 ```
 
-**Kết quả cần thấy** là bốn đường dẫn. Tên file `2026-01-02.csv` là ngày của dữ liệu mẫu. Các lượt nạp CSV sau dùng ngày trên tên file để tìm file mới. [Mã đọc CSV và quy tắc tên file](../src/ingestion/csv_ingestor.py)
+**Kết quả cần thấy** là bốn đường dẫn. Tên file `2026-01-02.csv` là ngày của dữ liệu mẫu. Các lượt nạp CSV sau dùng ngày trên tên file để tìm file mới. [Mã đọc CSV và quy tắc tên file](../src/ingestion/bronze_ingestor.py)
 
 ### 5.3. Kiểm tra cả hai nguồn trước khi bật pipeline
 
@@ -254,21 +254,21 @@ Get-ChildItem -Path data/customers,data/stores,data/products,data/sales -Filter 
 
 ## 6. Chạy Bronze → Silver → Gold
 
-1. Trong Airflow, bật `gold_serving`, rồi `silver_transformation`, rồi `bronze_ingestion`. Hai DAG phía sau cần ở trạng thái sẵn sàng nhận tín hiệu trước khi Bronze hoàn tất.
-2. Vào **Grid** của Bronze. Nếu đã có lượt đang chờ hoặc đang chạy, theo dõi lượt đó. Nếu chưa có, bấm **Trigger DAG** một lần.
-3. Khi hai task Oracle và CSV của Bronze xanh, xem lượt mà scheduler tạo ở Silver. Khi Silver xong, xem lượt Gold. Ghi lại **Run ID** của cả ba DAG. Đây là mã giúp tìm đúng log và bản ghi audit. [Airflow 2.9.3 — Dataset](https://airflow.apache.org/docs/apache-airflow/2.9.3/authoring-and-scheduling/datasets.html#how-to-use-datasets-in-your-dags)
+1. Trong Airflow, bật **`sales_pipeline`** trước, sau đó bật `customers_pipeline`, `stores_pipeline`, `products_pipeline`. Mỗi bảng có 1 DAG chạy Bronze → Silver → Gold của chính nó; `sales_pipeline` chờ tín hiệu Dataset của cả ba bảng kia nên cần bật trước.
+2. Vào **Grid** của từng DAG `customers_pipeline`, `stores_pipeline`, `products_pipeline`. Nếu chưa có lượt nào, bấm **Trigger DAG** một lần. Task chờ ở `scheduled` là bình thường vì pool `spark` chỉ cho 1 job Spark chạy một lúc.
+3. Khi task `done` của cả ba DAG xanh, Airflow tự tạo lượt chạy `sales_pipeline` (Bronze sales → Silver sales → `dim_date` → `fact_sales` → `dim_customers`). Ghi lại **Run ID** của cả bốn DAG. Đây là mã giúp tìm đúng log và bản ghi audit. [Airflow 2.9.3 — Dataset](https://airflow.apache.org/docs/apache-airflow/2.9.3/authoring-and-scheduling/datasets.html#how-to-use-datasets-in-your-dags)
 
 | Tầng | Bạn cần hiểu điều gì? |
 |---|---|
-| Bronze | Spark đọc dữ liệu từ hai nguồn. Hai bảng bán hàng `sales_db` và `sales_csv` tách theo nguồn. |
+| Bronze | Spark đọc dữ liệu từ hai nguồn vào một bảng chung cho mỗi bảng nguồn (vd `bronze.sales`), phân biệt nguồn bằng cột `_source_system` (`oracle` / `csv`). |
 | Silver | Spark chuẩn hóa dữ liệu, kiểm tra khóa và chỉ chuyển các dòng hợp lệ sang bảng dùng tiếp. |
 | Gold | Spark tạo `fact_sales` và các bảng chiều để người dùng có thể hỏi về doanh thu, sản phẩm hoặc cửa hàng. |
 
 Khi Gold xanh, chạy các câu SQL sau trong Trino CLI.
 
 ```sql
-SELECT 'Bronze Oracle' AS stage, count(*) AS sales_rows FROM iceberg.bronze.sales_db
-UNION ALL SELECT 'Bronze CSV', count(*) FROM iceberg.bronze.sales_csv
+SELECT 'Bronze Oracle' AS stage, count(*) AS sales_rows FROM iceberg.bronze.sales WHERE _source_system = 'oracle'
+UNION ALL SELECT 'Bronze CSV', count(*) FROM iceberg.bronze.sales WHERE _source_system = 'csv'
 UNION ALL SELECT 'Silver', count(*) FROM iceberg.silver.sales
 UNION ALL SELECT 'Gold', count(*) FROM iceberg.gold.fact_sales;
 
@@ -286,23 +286,23 @@ SELECT file_path FROM iceberg.gold."fact_sales$files" LIMIT 1;
 
 Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env` rồi [thiết lập kết nối Trino cho SQL Lab](xac-thuc-trino.md#6-nối-superset-sql-lab-với-trino). Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`.
 
-**Xong bước này khi** ba DAG xanh, Trino đọc đúng số dòng theo nguồn và SQL Lab trả cùng số dòng với Trino.
+**Xong bước này khi** bốn DAG xanh, Trino đọc đúng số dòng theo nguồn và SQL Lab trả cùng số dòng với Trino.
 
 ## 7. Chạy lại cùng dữ liệu để kiểm tra trùng
 
-1. Lưu kết quả Gold của bước 6. Giữ nguyên bốn tệp CSV, bốn bảng Oracle và các volume. Chờ ba DAG của lượt đầu hoàn tất.
-2. Trigger **Bronze** thêm một lần, rồi theo dõi Silver và Gold tự chạy. Ghi lại Run ID mới ở mỗi tầng.
+1. Lưu kết quả Gold của bước 6. Giữ nguyên bốn tệp CSV, bốn bảng Oracle và các volume. Chờ bốn DAG của lượt đầu hoàn tất.
+2. Trigger `customers_pipeline`, `stores_pipeline`, `products_pipeline` thêm một lần, rồi theo dõi `sales_pipeline` tự chạy. Ghi lại Run ID mới của cả bốn DAG.
 3. Chạy lại khối SQL của bước 6. Số dòng, số khóa riêng và tổng tiền phải giữ nguyên. Với bộ mẫu, Gold vẫn có **2 dòng và tổng 70,00 USD**.
-4. Dùng audit để xem từng bảng đã làm gì. Thay ba chuỗi trong dấu `< >` bằng Run ID của **lượt thứ hai**, giữ dấu nháy đơn bao quanh. Cột `batch_code` trong audit lấy giá trị từ Run ID.
+4. Dùng audit để xem từng bảng đã làm gì. Thay các chuỗi trong dấu `< >` bằng Run ID của **lượt thứ hai**, giữ dấu nháy đơn bao quanh. Cột `batch_code` trong audit lấy giá trị từ Run ID.
 
 ```sql
 SELECT dag_id, task_id, target_table, status, rows_written, snapshot_id
 FROM iceberg.audit.etl_run_log
-WHERE batch_code IN ('<Run ID Bronze>', '<Run ID Silver>', '<Run ID Gold>')
+WHERE batch_code IN ('<Run ID customers>', '<Run ID stores>', '<Run ID products>', '<Run ID sales>')
 ORDER BY dag_id, task_id, target_table;
 ```
 
-**Xong bước này khi** Airflow xanh, các bảng Bronze, Silver và `fact_sales` ghi `SKIPPED` với `rows_written = 0` trong audit, còn bốn bảng chiều Gold ghi `SUCCESS` vì cấu hình ghi đè toàn bảng. Một task Airflow có thể xanh dù audit báo bảng được bỏ qua vì task đã thực hiện thành công việc kiểm tra phần mới. [Cách Gold cập nhật bảng](../src/config/gold_tables.yaml)
+**Xong bước này khi** Airflow xanh, các bảng Bronze, Silver và `fact_sales` ghi `SKIPPED` với `rows_written = 0` trong audit, các bảng chiều Gold cũng `SKIPPED` vì tính lại nhưng không có dòng nào đổi (chỉ MERGE dòng mới / thay đổi). Một task Airflow có thể xanh dù audit báo bảng được bỏ qua vì task đã thực hiện thành công việc kiểm tra phần mới. [Cách Gold cập nhật bảng](../src/config/gold_tables.yaml)
 
 ## 8. Kiểm tra thông báo Airflow khi cần demo
 

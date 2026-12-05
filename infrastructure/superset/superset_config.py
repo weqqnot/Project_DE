@@ -5,12 +5,9 @@ from celery.schedules import crontab
 
 SECRET_KEY = os.environ.get("SUPERSET_SECRET_KEY")
 
-# DATABASE_PASSWORD phai la gia tri da url-encode san (xem SUPERSET_DB_PASSWORD_URLENC trong .env)
+# SUPERSET_DB_PASSWORD khong duoc chua ky tu @ : / ? # (Superset/Alembic tu ghep lai URI, xem README muc 2)
 SQLALCHEMY_DATABASE_URI = (
-    "postgresql+psycopg2://"
-    f"{os.environ.get('DATABASE_USER')}:{os.environ.get('DATABASE_PASSWORD')}"
-    f"@{os.environ.get('DATABASE_HOST')}:{os.environ.get('DATABASE_PORT')}"
-    f"/{os.environ.get('DATABASE_DB')}"
+    f"postgresql+psycopg2://superset:{os.environ['SUPERSET_DB_PASSWORD']}@postgres:5432/superset"
 )
 
 FEATURE_FLAGS = {

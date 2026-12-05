@@ -51,10 +51,10 @@ Giới hạn RAM/CPU của Docker (WSL2) đặt trong `C:\Users\<user>\.wslconfi
 **CLI Airflow:**
 ```bash
 # Các run của 1 DAG: trạng thái, giờ bắt đầu / kết thúc
-docker exec airflow-scheduler airflow dags list-runs -d silver_transformation -o table
+docker exec airflow-scheduler airflow dags list-runs -d sales_pipeline -o table
 
 # Từng task trong 1 run (lấy run_id từ lệnh trên)
-docker exec airflow-scheduler airflow tasks states-for-dag-run silver_transformation "<run_id>" -o table
+docker exec airflow-scheduler airflow tasks states-for-dag-run sales_pipeline "<run_id>" -o table
 ```
 
 **Bảng audit** — mỗi bảng mỗi lần chạy 1 dòng, có số dòng đọc/ghi và thời lượng (cần Trino đang chạy):
@@ -83,7 +83,7 @@ docker exec airflow-scheduler sh -c 'A=$(curl -s localhost:4040/api/v1/applicati
 ```bash
 # Đường dẫn: infrastructure/airflow/logs/dag_id=<dag>/run_id=<run>/task_id=<task>/attempt=<n>.log
 grep -E "ERROR|Exception|Marking task as|exited with code|Lost executor|failed [0-9]+ times" \
-  "infrastructure/airflow/logs/dag_id=silver_transformation/run_id=<run_id>/task_id=silver_sales/attempt=1.log"
+  "infrastructure/airflow/logs/dag_id=sales_pipeline/run_id=<run_id>/task_id=silver_sales/attempt=1.log"
 ```
 
 ### Bước 3 — Executor Spark chết vì sao (mã thoát)
@@ -112,13 +112,13 @@ Container đã dừng vẫn lấy được file: `docker cp spark-worker:/opt/sp
   ```bash
   docker logs airflow-scheduler 2>&1 | grep -iE "zombie|externally set|SIGTERM" | tail
   ```
-- Task vượt `execution_timeout` (DAG silver: 3h) → fail với `AirflowTaskTimeout` trong log.
+- Task vượt `execution_timeout` (3h, `DAG_ARGS` trong `plugins/dag_common.py`) → fail với `AirflowTaskTimeout` trong log.
 
 ### Dừng một task đang chạy
 Airflow UI → ô task → **Mark Failed** (Airflow gửi SIGTERM, spark-submit bị kill). Nếu run kế tiếp đang chờ sẽ tự chạy ngay → muốn chặn thì **pause DAG** trước:
 ```bash
-docker exec airflow-scheduler airflow dags pause silver_transformation
-docker exec airflow-scheduler airflow dags unpause silver_transformation
+docker exec airflow-scheduler airflow dags pause sales_pipeline
+docker exec airflow-scheduler airflow dags unpause sales_pipeline
 ```
 
 ---
@@ -127,7 +127,8 @@ docker exec airflow-scheduler airflow dags unpause silver_transformation
 
 ### Cách 1 — Qua Trino (đơn giản, từng bảng; cần Trino đang chạy)
 ```bash
-docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "DELETE FROM iceberg.bronze.sales_csv"
+# Mỗi entity có 1 bảng Bronze chung cho 2 nguồn; chỉ xoá 1 nguồn thì lọc theo _source_system
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "DELETE FROM iceberg.bronze.sales WHERE _source_system = 'csv'"
 ```
 
 ### Cách 2 — Script Spark xoá cả loạt (cách đã dùng ngày 29/11)
@@ -136,9 +137,9 @@ In số dòng trước/sau và snapshot id để rollback. Tạo file `truncate_
 from pyspark.sql import SparkSession
 
 TABLES = [
-    *[f"lakehouse.bronze.{e}_{s}" for e in ("customers", "products", "stores", "sales") for s in ("csv", "db")],
+    *[f"lakehouse.bronze.{e}" for e in ("customers", "products", "stores", "sales")],
     *[f"lakehouse.silver.{e}" for e in ("customers", "products", "stores", "sales")],
-    *[f"lakehouse.quarantine.{e}_rejects" for e in ("customers", "products", "stores", "sales")],
+    "lakehouse.quarantine.silver_rejects",
 ]
 spark = SparkSession.builder.appName("truncate_lakehouse").getOrCreate()
 for t in TABLES:
@@ -153,24 +154,26 @@ Chạy (cần `postgres`, `minio`, `iceberg-rest`, `airflow-scheduler` đang ch�
 docker cp truncate_lakehouse.py airflow-scheduler:/tmp/truncate_lakehouse.py
 docker exec airflow-scheduler spark-submit --master "local[2]" /tmp/truncate_lakehouse.py
 ```
-Chỉ xoá một phần: sửa list `TABLES` (vd chỉ bronze CSV → đổi `("csv", "db")` thành `("csv",)` và bỏ 2 dòng silver/quarantine).
+Chỉ xoá một phần: sửa list `TABLES`, hoặc dùng Cách 1 với `WHERE _source_system = '...'` để xoá riêng 1 nguồn.
 
 ### Sau khi xoá — chạy lại pipeline
-Bật `oracle-db` nếu đã xoá các bảng `_db`, rồi:
+Bật `oracle-db` nếu đã xoá dữ liệu nguồn Oracle, rồi:
 ```bash
-docker exec airflow-scheduler airflow dags trigger bronze_ingestion
+# Chạy 3 bảng master; sales_pipeline tự chạy khi cả 3 xong (Dataset)
+for dag in customers_pipeline stores_pipeline products_pipeline; do docker exec airflow-scheduler airflow dags trigger $dag; done
 ```
-Bảng trống → watermark rỗng → ingestor tự nạp toàn bộ (ghi đè). Bronze xong, DAG silver tự chạy (Dataset). Nạp lại khối lớn (vd ~10M dòng sales) nên tắt Superset/Trino để dành RAM.
+Bảng trống → watermark rỗng → ingestor tự nạp toàn bộ (ghi đè). Chỉ xoá 1 bảng thì trigger DAG của bảng đó (`<bảng>_pipeline`). Nạp lại khối lớn (vd ~10M dòng sales) nên tắt Superset/Trino để dành RAM.
 
 ### ⚠️ Lưu ý khi xoá
 - **Xoá bronze thì xoá luôn silver + quarantine**: watermark silver (`_ingested_at`) lấy từ chính bảng silver; chỉ xoá bronze thì silver MERGE dữ liệu mới đè lên cũ, dòng không còn trong nguồn mới vẫn nằm lại silver.
 - **Không xoá `audit.etl_run_log`** (lịch sử chạy).
 - `DELETE FROM` chỉ tạo snapshot mới → **khôi phục được**:
   ```bash
+  # Tìm snapshot trước lần xoá
+  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "SELECT snapshot_id, committed_at, operation FROM iceberg.bronze.\"sales\$snapshots\" ORDER BY committed_at DESC"
   # Trino
-  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales_csv', <snapshot_id>)"
+  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales', <snapshot_id>)"
   # hoặc Spark SQL
-  # CALL lakehouse.system.rollback_to_snapshot('bronze.sales_csv', <snapshot_id>)
+  # CALL lakehouse.system.rollback_to_snapshot('bronze.sales', <snapshot_id>)
   ```
-  Snapshot của lần xoá 29/11: xem mục 4.3 trong [ha-tang-thay-doi-2026-11-29.md](ha-tang-thay-doi-2026-11-29.md).
 - **Không dùng `docker compose down -v` để "xoá dữ liệu"** — xoá luôn volume Postgres = mất metadata Airflow, Superset và Iceberg catalog. Dừng stack thì dùng `docker compose stop`.

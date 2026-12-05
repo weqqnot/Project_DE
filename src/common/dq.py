@@ -1,45 +1,66 @@
-"""Kiểm tra chất lượng dữ liệu (DQ) tầng Silver.
+"""Bộ luật chất lượng dữ liệu (DQ). Danh sách mã luật nằm ở config/dq_rules.yaml.
 
-Cách dùng trong base_silver:
-    df = tag_raw(bronze_df, natural_keys, "lakehouse.bronze.sales_db")  # ngay sau khi đọc Bronze
-    df = transform(df)                                                   # chuẩn hóa, đổi tên cột
-    log_violations(df, RULES)                                            # đếm vi phạm mọi luật
-    valid, rejects = split_by_rules(df, RULES)  # ERROR -> rejects (khớp DDL quarantine), WARN chỉ log
+- Luật từng dòng (scope: row, DQ-01 .. DQ-05): mỗi bảng Silver tự khai báo trong transform/tables/*.py;
+  dòng đúng đi tiếp, dòng lỗi vào Quarantine.
+- Luật cả bảng (scope: table, DQ-06 .. DQ-08): chạy trong transform/silver_runner.py / serving/gold_runner.py sau khi ghi.
 
-Luật viết theo kiểu `fail_when`: biểu thức TRUE = dòng vi phạm, NULL = không vi phạm.
+Mỗi luật (Rule) có điều kiện `fail_when`: TRUE = dòng vi phạm, FALSE hoặc NULL = không vi phạm.
 """
 
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from common.logger import get_logger
+from common.config_loader import load_yaml
 
-logger = get_logger(__name__)
+RULES_PATH = Path(__file__).resolve().parents[1] / "config" / "dq_rules.yaml"
 
-ERROR = "ERROR"  # vi phạm -> dòng vào quarantine
-WARN = "WARN"    # vi phạm -> chỉ log, dòng vẫn vào Silver
 
-_FAILED = "__dq_failed"
-_FAILED_TYPE = "struct<code:string,reason:string>"
+@cache
+def dq_codes() -> dict[str, dict]:
+    """Danh sách mã luật trong config/dq_rules.yaml, vd {"DQ-01": {"name": "Completeness", "scope": "row", ...}}."""
+    return load_yaml(RULES_PATH)["codes"]
+
+
+def _code_info(code: str, scope: str) -> dict:
+    """Thông tin một mã luật; báo lỗi nếu mã không có trong dq_rules.yaml hoặc dùng sai loại."""
+    info = dq_codes().get(code)
+    if info is None:
+        raise ValueError(f"Mã {code} không có trong {RULES_PATH.name}")
+    if info["scope"] != scope:
+        raise ValueError(f"Mã {code} là luật scope '{info['scope']}', không dùng được cho scope '{scope}'")
+    return info
+
+
+def table_check(code: str, layer: str) -> tuple[str, str]:
+    """Tên kiểm tra và tên chỉ số của một luật cả bảng, vd ("DQ-06", "gold") -> ("duplicate_pk_in_target", "duplicate_keys")."""
+    info = _code_info(code, "table")
+    check = info["check"]
+    if isinstance(check, dict):  # mỗi tầng một tên, vd DQ-08
+        check = check[layer]
+    return check, info["metric"]
 
 
 @dataclass(frozen=True)
 class Rule:
-    code: str         
-    reason: str       
-    fail_when: Column 
-    severity: str = ERROR
+    code: str          # mã luật từng dòng (DQ-01 .. DQ-05), vd DQ-02
+    reason: str        # lý do, vd quantity <= 0
+    fail_when: Column  # điều kiện vi phạm
+
+    def __post_init__(self):
+        _code_info(self.code, "row")
 
 
-def not_null(code: str, *cols: str) -> list[Rule]:
-    """Sinh 1 luật NOT NULL cho mỗi cột."""
-    return [Rule(code, f"{c} is null", F.col(c).isNull()) for c in cols]
+def not_null(*cols: str) -> list[Rule]:
+    """DQ-01: tạo luật "không được trống" cho từng cột."""
+    return [Rule("DQ-01", f"{c} is null", F.col(c).isNull()) for c in cols]
 
 
 def tag_raw(df: DataFrame, natural_keys: list[str], source_table: str) -> DataFrame:
-    """Giữ khóa tự nhiên + bản ghi Bronze gốc (JSON) trước khi transform làm đổi tên/giá trị cột."""
+    """Giữ lại mã và dòng gốc của Bronze (dạng JSON), vì bước chuẩn hóa sau đó sẽ đổi tên và đổi giá trị cột."""
     return df.withColumns({
         "_natural_key": F.to_json(F.struct(*natural_keys)),
         "_raw_payload": F.to_json(F.struct(*df.columns), {"ignoreNullFields": "false"}),
@@ -48,42 +69,28 @@ def tag_raw(df: DataFrame, natural_keys: list[str], source_table: str) -> DataFr
 
 
 def split_by_rules(df: DataFrame, rules: list[Rule]) -> tuple[DataFrame, DataFrame]:
-    """Tách (valid, rejects) theo các luật ERROR trong 1 lượt quét."""
+    """Tách thành (dòng đúng, dòng lỗi). Một dòng có thể vi phạm nhiều luật."""
     checks = [
         F.when(r.fail_when, F.struct(F.lit(r.code).alias("code"), F.lit(r.reason).alias("reason")))
         for r in rules
-        if r.severity == ERROR
-    ] or [F.lit(None).cast(_FAILED_TYPE)]
+    ]
+    # _errors = danh sách luật mà dòng vi phạm, rỗng = dòng đúng
+    checked = df.withColumn("_errors", F.filter(F.array(*checks), lambda error: error.isNotNull()))
+    has_error = F.size("_errors") > 0
 
-    flagged = df.withColumn(_FAILED, F.filter(F.array(*checks), lambda x: x.isNotNull()))
-    is_bad = F.size(_FAILED) > 0
-
-    valid = flagged.filter(~is_bad).drop(_FAILED)
-    rejects = flagged.filter(is_bad).select(
+    valid = checked.filter(~has_error).drop("_errors")
+    rejects = checked.filter(has_error).select(
+        F.sha2(F.concat_ws("|", "_source_table", "_raw_payload"), 256).alias("_quarantine_id"),
         F.col("_source_table").alias("source_table"),
         "_source_system",
         "_source_file",
-        F.col("_natural_key").alias("natural_key"),
-        F.array_join(F.array_distinct(F.col(f"{_FAILED}.code")), ",").alias("dq_rule_ids"),
-        F.array_join(F.transform(_FAILED, lambda x: F.concat_ws(": ", x.code, x.reason)), "; ").alias("error_reasons"),
-        F.col("_raw_payload").alias("raw_payload"),
+        F.col("_natural_key").alias("_source_key"),
+        F.array_join(F.array_distinct("_errors.code"), ",").alias("_error_code"),
+        F.array_join(F.transform("_errors", lambda e: F.concat_ws(": ", e.code, e.reason)), "; ").alias("_error_reason"),
+        "_raw_payload",
+        F.lit("PENDING").alias("_retry_status"),  # chưa có cơ chế xử lý lại dòng lỗi
         "_ingested_at",
         "_batch_code",
         "_batch_id",
     )
     return valid, rejects
-
-
-def log_violations(df: DataFrame, rules: list[Rule]) -> dict[str, int]:
-    """Đếm số dòng vi phạm từng luật (cả ERROR lẫn WARN) trong 1 lượt agg và log ra."""
-    if not rules:
-        return {}
-    row = df.agg(*[F.sum(F.when(r.fail_when, 1).otherwise(0)).alias(f"r{i}") for i, r in enumerate(rules)]).first()
-
-    result = {}
-    for i, r in enumerate(rules):
-        count = row[f"r{i}"] or 0
-        result[f"{r.code}: {r.reason}"] = count
-        if count:
-            logger.warning(f"[{r.severity}] {r.code} {r.reason}: {count} dòng")
-    return result

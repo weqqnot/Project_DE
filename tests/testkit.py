@@ -17,7 +17,7 @@ from pathlib import Path
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import StructType
 
-from common.bronze_schema import METADATA_COLUMNS, load_bronze_schema
+from common.ddl import ensure_table
 
 CATALOG = "test_lh"
 ICEBERG_VERSION = "1.6.1"
@@ -27,15 +27,6 @@ ICEBERG_JAR_URL = (
 )
 # Để ngoài project: extraClassPath của Spark hỏng với đường dẫn có dấu cách / ký tự Unicode ("slide TPBank", "Học")
 CACHE_DIR = Path.home() / ".cache" / "spark-test-jars"
-
-METADATA_TYPES = {
-    "_ingested_at": "timestamp",
-    "_batch_code": "string",
-    "_batch_id": "string",
-    "_source_system": "string",
-    "_source_file": "string",
-    "_file_date": "string",
-}
 
 _file_seq = count()
 
@@ -90,11 +81,13 @@ def append_rows(spark: SparkSession, tmp_dir: Path, full_table: str, rows: list[
 
 def build_bronze_df(spark: SparkSession, tmp_dir: Path, entity: str, rows: list[dict], source_system: str,
                     ingested_at: str, batch: str = "b1") -> DataFrame:
-    """DataFrame đúng schema Bronze (bronze_schemas.yaml + cột metadata `_*`, đúng thứ tự cột).
+    """DataFrame đúng schema Bronze (cột và thứ tự lấy từ src/sql/ddl/bronze/<entity>.sql).
 
     Cột không truyền -> NULL, riêng is_deleted mặc định False.
     """
-    schema = {**load_bronze_schema(entity), **METADATA_TYPES}
+    # Tạo 1 bảng mẫu từ DDL thật để lấy schema, giống cách ingestor làm
+    template = ensure_table(spark, "bronze", f"ddl_{entity}", CATALOG, "testkit_bronze", ddl_name=entity)
+    schema = spark.table(template).schema
     is_csv = source_system == "csv"
     full_rows = [
         {
@@ -109,6 +102,4 @@ def build_bronze_df(spark: SparkSession, tmp_dir: Path, entity: str, rows: list[
         }
         for r in rows
     ]
-    df = df_from_rows(spark, tmp_dir, full_rows, ", ".join(f"{c} {t}" for c, t in schema.items()))
-    data_cols = [c for c in schema if c not in METADATA_COLUMNS]
-    return df.select(*data_cols, *METADATA_COLUMNS)
+    return df_from_rows(spark, tmp_dir, full_rows, schema)

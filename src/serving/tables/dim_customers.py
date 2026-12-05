@@ -11,7 +11,7 @@ from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
 from common.run_audit import TableRunRecord
-from serving.base_gold import BaseGold
+from serving.gold_runner import BaseGold
 
 # (tuổi tối đa không bao gồm, nhãn) — tuổi >= 65 là "65+", không có ngày sinh là "Unknown"
 AGE_BANDS = [(25, "<25"), (35, "25-34"), (45, "35-44"), (55, "45-54"), (65, "55-64")]
@@ -40,7 +40,7 @@ class DimCustomers(BaseGold):
                     .when(orders == 1, "ONE_TIME")
                     .otherwise("REPEAT"))
 
-        return self.read("silver.customers").join(buyers, "customer_id", "left").select(
+        return self.read_current("silver.customers").join(buyers, "customer_id", "left").select(
             "customer_id", "customer_code", "gender", "name", "city", "state_code", "state", "zip_code",
             "country", "continent", "birthday",
             age.alias("age"),
