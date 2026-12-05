@@ -1,6 +1,6 @@
 """Luồng 4 — Automated Report: Airflow DAG truy vấn Trino (Gold & Audit), xuất CSV và gửi email qua Mailpit.
 
-- Tự động chạy khi DAG `gold_serving` cập nhật Dataset `lakehouse://gold`, hoặc Trigger thủ công trên Airflow UI (:8083).
+- Tự động chạy khi DAG `sales_pipeline` (bước cuối của Gold) cập nhật Dataset `lakehouse://gold`, hoặc Trigger thủ công trên Airflow UI (:8083).
 - Sử dụng đúng các câu SQL đã chuẩn hóa & lưu trong Superset SQL Lab (`RPT_Daily_Ops_ETL_Summary`, `RPT_Daily_Gold_Products_Summary`).
 - Gửi email đính kèm file `.csv` tới Mailpit SMTP (`mailpit:1025` — xem tại http://localhost:8025).
 """

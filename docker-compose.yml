@@ -139,11 +139,8 @@ services:
       # Gia tri lay tu .env; truyen vao container de init/01-init-databases.sh dung khi CREATE USER airflow/superset/iceberg
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
-<<<<<<< HEAD
-=======
       ICEBERG_CATALOG_DB: iceberg_catalog_lakehouse
       ICEBERG_CATALOG_DB_USER: iceberg
->>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
       - "5432:5432"
@@ -169,13 +166,7 @@ services:
       minio:
         condition: service_healthy
     environment:
-<<<<<<< HEAD
-      <<: *s3-env
-      CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog
-      CATALOG_JDBC_USER: iceberg
-      CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
-      CATALOG_WAREHOUSE: s3://warehouse/
-=======
+      <<: *s3-env  # key MinIO (AWS_*) để S3FileIO ghi metadata bảng
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
       CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog_lakehouse
       CATALOG_JDBC_USER: iceberg
@@ -183,7 +174,6 @@ services:
       # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
       CATALOG_WAREHOUSE: s3://lakehouse/
       # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
->>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"

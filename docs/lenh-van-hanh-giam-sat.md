@@ -127,12 +127,8 @@ docker exec airflow-scheduler airflow dags unpause sales_pipeline
 
 ### Cách 1 — Qua Trino (đơn giản, từng bảng; cần Trino đang chạy)
 ```bash
-<<<<<<< HEAD
 # Mỗi entity có 1 bảng Bronze chung cho 2 nguồn; chỉ xoá 1 nguồn thì lọc theo _source_system
-docker exec -it trino trino --execute "DELETE FROM iceberg.bronze.sales WHERE _source_system = 'csv'"
-=======
-docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "DELETE FROM iceberg.bronze.sales_csv"
->>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "DELETE FROM iceberg.bronze.sales WHERE _source_system = 'csv'"
 ```
 
 ### Cách 2 — Script Spark xoá cả loạt (cách đã dùng ngày 29/11)
@@ -174,13 +170,9 @@ Bảng trống → watermark rỗng → ingestor tự nạp toàn bộ (ghi đè
 - `DELETE FROM` chỉ tạo snapshot mới → **khôi phục được**:
   ```bash
   # Tìm snapshot trước lần xoá
-  docker exec -it trino trino --execute "SELECT snapshot_id, committed_at, operation FROM iceberg.bronze.\"sales\$snapshots\" ORDER BY committed_at DESC"
+  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "SELECT snapshot_id, committed_at, operation FROM iceberg.bronze.\"sales\$snapshots\" ORDER BY committed_at DESC"
   # Trino
-<<<<<<< HEAD
-  docker exec -it trino trino --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales', <snapshot_id>)"
-=======
-  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales_csv', <snapshot_id>)"
->>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
+  docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "CALL iceberg.system.rollback_to_snapshot('bronze', 'sales', <snapshot_id>)"
   # hoặc Spark SQL
   # CALL lakehouse.system.rollback_to_snapshot('bronze.sales', <snapshot_id>)
   ```

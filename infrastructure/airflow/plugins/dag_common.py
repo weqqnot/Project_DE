@@ -122,7 +122,11 @@ def gold_task(table: str) -> SparkSubmitOperator:
     )
 
 
-def done_task(table: str) -> EmptyOperator:
+def done_task(table: str, *also: str) -> EmptyOperator:
     """Báo bảng đã xong trong ngày qua Dataset lakehouse://<bảng>, kể cả khi không có dữ liệu mới.
-    Có task trước bị lỗi thì không báo, nên DAG đang chờ Dataset này (vd sales_pipeline) không chạy."""
-    return EmptyOperator(task_id="done", outlets=[Dataset(f"lakehouse://{table}")], trigger_rule="none_failed")
+    Có task trước bị lỗi thì không báo, nên DAG đang chờ Dataset này (vd sales_pipeline) không chạy.
+
+    also: tên Dataset báo thêm, vd done_task("sales", "gold") báo cả lakehouse://sales và lakehouse://gold.
+    """
+    outlets = [Dataset(f"lakehouse://{name}") for name in (table, *also)]
+    return EmptyOperator(task_id="done", outlets=outlets, trigger_rule="none_failed")

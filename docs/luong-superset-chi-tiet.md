@@ -217,13 +217,8 @@ sequenceDiagram
 
 ### Diễn giải từng bước
 1. **Chuẩn hóa SQL trên Superset:** Team viết và kiểm tra câu SQL tổng hợp (tầng Gold / Audit) ngay trên **Superset SQL Lab**, sau đó lưu lại dưới dạng Saved Query (đóng vai trò "nguồn SQL chuẩn").
-<<<<<<< HEAD
-2. **Lập lịch trên Airflow:** Tạo 1 DAG mới `infrastructure/airflow/dags/daily_report_dag.py` (chạy sau `sales_pipeline` qua Dataset `lakehouse://sales` hoặc theo lịch `@daily`).
-3. **Truy vấn dữ liệu qua Trino:** Task `PythonOperator` trong Airflow mở kết nối tới `trino:8080`, chạy câu SQL báo cáo trên tầng Gold/Audit.
-=======
-2. **Lập lịch trên Airflow:** Tạo 1 DAG mới `infrastructure/airflow/dags/daily_report_dag.py` (chạy nối tiếp sau `gold_serving_dag` hoặc theo lịch `@daily`).
+2. **Lập lịch trên Airflow:** DAG `infrastructure/airflow/dags/daily_report_dag.py` chạy sau `sales_pipeline` qua Dataset `lakehouse://gold` (task `done` cuối `sales_pipeline` phát ra), hoặc Trigger thủ công.
 3. **Truy vấn dữ liệu qua Trino:** Khi triển khai luồng báo cáo này, cấu hình client của task Airflow dùng `https://trino:8443`, CA lab và tài khoản dịch vụ được cấp cho báo cáo. Task chạy SQL trên tầng Gold/Audit. [Trino Python client · Basic authentication và chứng chỉ](https://github.com/trinodb/trino-python-client#authentication-mechanisms)
->>>>>>> 2e0d647152fd33f339b02fbf2f880c883ae81350
 4. **Xuất file báo cáo:** Python ghi kết quả ra file `.csv` (hoặc `.xlsx` bằng `pandas` / `csv` chuẩn của Python).
 5. **Gửi Email đính kèm:** Dùng thư viện `smtplib` (có sẵn trong Python) gửi email đính kèm file CSV vào `mailpit:1025`.
 6. **Nghiệm thu:** Trên Airflow Webserver (`:8083`) thấy task xanh (`success`), mở Mailpit (`:8025`) thấy email báo cáo có file đính kèm mở ra đúng số liệu tầng Gold.
