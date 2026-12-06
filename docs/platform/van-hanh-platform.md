@@ -232,3 +232,21 @@ Tiêu chí chọn image:
 Nguồn tham khảo:
 - MinIO: https://vonng.com/en/db/minio-is-dead/ và https://www.stablebuild.com/blog/minio-images-disappeared-from-docker-hub
 - Iceberg REST fixture: https://github.com/apache/iceberg/issues/14802
+
+## 8. Chống phình dữ liệu khi dùng lâu dài
+
+| Thứ có thể phình | Cơ chế dọn | Tự động? | Giữ bao lâu |
+|---|---|---|---|
+| Log task Airflow (`infrastructure/airflow/logs`) | Service `airflow-log-cleanup`: chạy 1 lần rồi thoát, **không tốn RAM** | Mỗi lần `docker compose up -d`; chạy tay: `docker compose run --rm airflow-log-cleanup` | 30 ngày (`AIRFLOW_LOG_RETENTION_DAYS`) |
+| Log container Docker | `x-logging` trong compose | Có | 5 file × 10 MB mỗi container |
+| Bản sao lưu Postgres | `pg-backup` | Có | 14 ngày |
+| Bản cũ của object trên MinIO | Versioning + ILM (`minio-init`) | Có | 7 ngày |
+| Thư mục tạm của Spark worker | `spark.worker.cleanup` | Có | 24 giờ |
+| Build cache Docker | `docker builder prune` | Không, chạy tay khi đĩa đầy | — |
+| Bảng metadata Airflow (lịch sử chạy) | `docker compose exec airflow-scheduler airflow db clean --clean-before-timestamp <ngày> --yes` | Không, chạy tay vài tháng một lần | Tuỳ chọn |
+| Snapshot và file nhỏ của bảng Iceberg | `expire_snapshots`, `rewrite_data_files` | **Chưa có**; việc của DE (đã bàn giao) | — |
+| Bảng legacy (`legacy_20261206`, `legacy_20261206b`) | `DROP TABLE ... PURGE` (xem mục 6) | Không; chỉ làm khi nhóm chắc chắn không cần | — |
+
+Theo dõi: `python infrastructure/scripts/platform_check.py`, mục 10, báo FAIL khi log Airflow vượt 1 GB.
+
+Log kiểm thử của DataOps (`tests/dataops_task1/logs`) **không** được gắn vào `airflow-log-cleanup`, nên không bao giờ bị xoá.

@@ -59,6 +59,8 @@ docker system df                                         # dung lượng image, 
 - **Máy 12 GB đang chạy pipeline lớn:** tạm dừng Superset bằng `docker compose stop superset superset-worker superset-beat`.
 - **Đĩa đầy:**
   - `docker builder prune` xoá build cache (an toàn, chỉ phải build lại lâu hơn).
+  - Log Airflow phình (mục 10 của script nghiệm thu FAIL): `docker compose run --rm airflow-log-cleanup`. Lệnh này xoá log cũ hơn 30 ngày; muốn giữ ít hơn thì đặt `AIRFLOW_LOG_RETENTION_DAYS` trong `.env`.
+  - Bảng đầy đủ những thứ có thể phình và cách dọn từng thứ: `van-hanh-platform.md` mục 8.
   - **Không** dùng `docker compose down -v`, vì lệnh này xoá luôn dữ liệu.
 
 ---
@@ -117,6 +119,6 @@ docker compose logs --tail 20 trino-proxy                            # 5. proxy 
 
 ## Sau khi sửa
 
-1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 9/9.
+1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 10/10.
 2. Chạy thử một pipeline: `docker compose exec airflow-scheduler airflow dags test customers_pipeline`.
 3. Ghi lỗi mới vào `docs/tong-hop-loi-va-cach-fix.md` (báo DE) hoặc vào file này (lỗi hạ tầng).

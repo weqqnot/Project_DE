@@ -473,6 +473,31 @@ services:
       retries: 5
       start_period: 60s
 
+  # Don log task Airflow cu hon 30 ngay (Airflow khong tu don -> dung lau dai se day dia).
+  # CHAY 1 LAN ROI THOAT, giong minio-init/airflow-init -> khong ton RAM:
+  #   - tu dong moi lan `docker compose up -d`
+  #   - bang tay: docker compose run --rm airflow-log-cleanup
+  # Dung lai image Airflow: co san lenh find va chay cung user 50000 voi file log.
+  # Chi gan thu muc log cua Airflow; log kiem thu cua DataOps khong nam trong container nay.
+  # Rollback: xoa service nay (log khong bi anh huong).
+  airflow-log-cleanup:
+    image: lakehouse-airflow:2.9.3
+    container_name: airflow-log-cleanup
+    user: "50000:0"
+    mem_limit: 64m
+    logging: *default-logging
+    restart: "no" # chay xong la dung, khong tu bat lai
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully # image Airflow da duoc build
+    entrypoint: [ "/bin/sh", "/clean_logs.sh" ]
+    environment:
+      AIRFLOW_LOG_RETENTION_DAYS: ${AIRFLOW_LOG_RETENTION_DAYS:-30}
+    volumes:
+      - ./infrastructure/airflow-log-cleanup/clean_logs.sh:/clean_logs.sh:ro
+      - ./infrastructure/airflow/logs:/logs
+    network_mode: none # khong can mang
+
   # Apache Superset
   superset-init:
     <<: *superset-common

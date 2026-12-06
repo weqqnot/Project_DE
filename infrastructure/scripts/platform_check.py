@@ -19,6 +19,7 @@ Các mục kiểm tra (theo checklist đề bài trang 13):
   7. Có bản sao lưu Postgres trong 36 giờ    (vận hành)
   8. Chứng chỉ TLS của Trino còn hạn > 30 ngày
   9. Docker được cấp đủ RAM (>= 7.5 GB)
+ 10. Log Airflow chưa phình (< 1 GB)
 =====================================================================
 """
 import json
@@ -131,6 +132,13 @@ except ValueError:
 ma, out = chay(["docker", "info", "--format", "{{.MemTotal}}"])
 gb = int(out) / 1024 ** 3 if out.isdigit() else 0
 ghi("9. RAM cho Docker", gb >= 7.5, f"{gb:.1f} GB (toi thieu 7.5 GB, xem docs/platform/van-hanh-platform.md muc 2)")
+
+# ---------- 10. Log Airflow không phình ----------
+# du -sm: dung lượng tính bằng MB. Ngưỡng 1 GB (hiện ~70 MB, tăng ~7 MB/ngày).
+ma, out = chay(["docker", "exec", "airflow-scheduler", "du", "-sm", "/opt/airflow/logs"])
+mb = int(out.split()[0]) if out and out.split()[0].isdigit() else -1
+ghi("10. Dung luong log Airflow", 0 <= mb < 1024,
+    f"{mb} MB (nguong 1024 MB; vuot thi chay: docker compose run --rm airflow-log-cleanup)")
 
 # ---------- Tổng kết ----------
 so_dat = sum(1 for _, dat, _ in ket_qua if dat)
