@@ -20,16 +20,42 @@
 
 | # | Hạng mục | Yêu cầu | Chủ | Hiện trạng | Còn thiếu |
 |---|---|---|---|---|---|
-| 1 | Infrastructure | Tất cả container cần thiết hoạt động | **DP** | Stack chạy; healthcheck đủ cho mọi service chạy lâu | Recreate với thay đổi đợt 2 và nghiệm thu (G1) |
-| 2 | Object Storage | MinIO có bucket `lakehouse` | **DP** | Có, bật versioning + ILM | Tách user ứng dụng khỏi root (G2) |
-| 3 | Data Zones | Có Bronze, Silver, Gold | DE | Có namespace bronze/silver/gold/quarantine/audit | — (DP: mô tả lưu trữ zone trong tài liệu) |
-| 4 | Table Format | Tạo được bảng Iceberg | DE | Có (REST catalog do DP cấp) | — |
-| 5 | ETL | Spark chạy thành công pipeline | DE | Có | — (DP: giữ runtime) |
-| 6 | Query | Trino truy vấn được bảng Iceberg | **DP** | Có, HTTPS + mật khẩu + `rules.json` | Nghiệm thu phân quyền (G1) |
-| 7 | Data Quality | Kiểm tra null, duplicate, completeness | DE/DO | Có (DQ-01…08) | — |
-| 8 | Incremental | Chạy lại không nhân đôi dữ liệu | DE | Có (watermark + MERGE) | — |
-| 9 | Operations | Có log, hướng dẫn xử lý lỗi | DO + **DP** | Có runbook chung; log Docker xoay vòng | Runbook hạ tầng riêng theo lỗi ở trang 12, dọn log Airflow (G3) |
-| 10 | Documentation | Tài liệu kiến trúc, triển khai, hướng dẫn công cụ mở rộng | Cả 3 | Nhiều file Markdown | **Chưa có báo cáo docx**; chương platform; hướng dẫn Superset hợp nhất (G5) |
+*Cập nhật lúc 06/12/2026, chiều, sau khi chốt bucket `lakehouse` và dựng lại dữ liệu. Mọi mục đều đã kiểm chứng trên Docker.*
+
+| # | Hạng mục | Yêu cầu | Chủ | Hiện trạng | Còn thiếu |
+|---|---|---|---|---|---|
+| 1 | Infrastructure | Tất cả container cần thiết hoạt động | **DP** | ✅ 19/19 service `healthy` hoặc `Exited (0)`; không container nào bị OOM | — |
+| 2 | Object Storage | MinIO có bucket `lakehouse` | **DP** | ✅ Dữ liệu thật nằm ở `s3://lakehouse/`; có versioning, ILM, user ứng dụng `lakehouse-app` tách khỏi root | Đổi mật khẩu root MinIO (đã lộ trong phiên làm việc 06/12) |
+| 3 | Data Zones | Có Bronze, Silver, Gold | DE | ✅ Có `bronze`, `silver`, `gold`, `quarantine`, `audit` | — |
+| 4 | Table Format | Tạo được bảng Iceberg | DE | ✅ 16/16 bảng khớp DDL; REST catalog `iceberg_catalog_lakehouse` | — |
+| 5 | ETL | Spark chạy thành công pipeline | DE | ✅ 4 pipeline `success` (06/12, 05:02–05:25) | — |
+| 6 | Query | Trino truy vấn được bảng Iceberg | **DP** | ✅ HTTPS + mật khẩu + `rules.json`. Superset đọc được, bị chặn ghi và chặn Oracle. `daily_report` chạy qua `trino-proxy` | — |
+| 7 | Data Quality | Kiểm tra null, duplicate, completeness | DE/DO | ✅ 21/21 DQ PASS; 0 khoá mồ côi ở `fact_sales`; SCD2 mỗi khoá 1 dòng hiện hành | — |
+| 8 | Incremental | Chạy lại không nhân đôi dữ liệu | DE | ✅ Chạy lại `customers_pipeline`: Bronze được skip, số dòng không đổi | — |
+| 9 | Operations | Có log, hướng dẫn xử lý lỗi | DO + **DP** | ⚠️ Có runbook chung (DE/DO) và `docs/platform/van-hanh-platform.md`; sao lưu mọi DB mỗi 24h; log Docker xoay vòng | Runbook theo 4 nhóm lỗi ở trang 12 (G3-3); diễn tập khôi phục (G1-3); dọn log Airflow (G3-1) |
+| 10 | Documentation | Tài liệu kiến trúc, triển khai, hướng dẫn công cụ mở rộng | Cả 3 | ⚠️ Nhiều file Markdown | **Chưa có báo cáo docx** (G5) |
+
+### 1.4. Điểm tự chấm (06/12/2026, chiều)
+
+| Tiêu chí | Tối đa | Sáng 06/12 (hệ thống lệch repo) | Hiện tại | Còn mất điểm vì |
+|---|---|---|---|---|
+| Kiến trúc & Data Zones | 15 | 12 | **13** | Chưa có sơ đồ triển khai hạ tầng trong tài liệu nộp |
+| Deploy Docker & cấu hình | 20 | 9 | **17** | Image hết hỗ trợ (`bitnamilegacy/minio`, `tabulario/iceberg-rest`, Superset 3.1); chưa có CI |
+| Pipeline Spark/Iceberg | 15 | 13 | **14** | Chưa có bảo trì bảng Iceberg (DE) |
+| Truy vấn & Data Quality | 10 | 4 | **9** | — |
+| Vận hành, troubleshooting | 10 | 5 | **8** | Chưa diễn tập khôi phục; chưa có runbook theo 4 nhóm lỗi |
+| Tài liệu & vấn đáp | 30 | ~8 | **~10** | **Chưa có docx**; chưa có bộ câu hỏi vấn đáp |
+| **Tổng** | **100** | **~51** | **~71** | Nếu nộp docx tốt trước 12/12: **~81–86** |
+
+### 1.5. Tiến độ các nhóm việc (mục 4)
+
+| Nhóm | Đã xong | Còn lại |
+|---|---|---|
+| G1 Nghiệm thu runtime | G1-1 (tạo lại stack, nghiệm thu đầy đủ); G1-4 (chạy đủ `sales_pipeline`, không OOM) | G1-2 script nghiệm thu; G1-3 diễn tập khôi phục |
+| G2 Bảo mật & cấu hình | G2-1 user MinIO; G2-2 pin image; G2-3 mật khẩu Valkey; G2-6 tách `bi_net` | G2-4 chặn `SECRET_KEY` rỗng; G2-5 tự tạo kết nối/role Superset; G2-7 hạn chứng chỉ Trino |
+| G3 Vận hành | Sao lưu mọi DB (sửa lỗi bỏ sót catalog thật); proxy tự tra lại IP Trino | G3-1, G3-2, G3-3, G3-4 |
+| G4 CI/CD | — | G4-1, G4-2 |
+| G5 Tài liệu | Phân vùng trách nhiệm (2.4); chốt bucket và runbook Platform | **G5-1, G5-2 (docx), G5-3** |
 
 ### 1.3. Yêu cầu khác trong đề bài
 
@@ -102,17 +128,14 @@ Ngày 06/12, nhánh `ngntrongnam` được đưa về `cc20eda` (bản merge cod
 
 ## 3. Đã làm (nhánh `ngntrongnam`, chưa push)
 
+Ngày 06/12, nhánh được đưa về `cc20eda` (code DE/DO). Sau đó chỉ các file Platform được áp lại lên trên:
+
 | Commit | Nội dung | Trạng thái kiểm chứng |
 |---|---|---|
-| `085b1b2` | Trino `rules.json`: Oracle chỉ đọc, tài khoản dịch vụ chỉ đọc `iceberg` | Chưa thử trên Docker |
-| `775262b` | `pg-backup` mỗi 24h, MinIO versioning + ILM | `pg-backup` đang healthy |
-| `617cd95` | Jar Iceberg/Oracle JDBC có sẵn trong image Airflow (SHA-256) | Chưa thử build lại |
-| `513257f` (phần platform) | Connection `trino_default`, tài khoản `airflow_service`, mount CA | Chưa dùng (chờ DO chuyển `daily_report`) |
-| `5460201` | Fernet key bắt buộc | Compose config OK |
-| `ef794b7` | Mật khẩu admin không chèn vào command | Compose config OK |
-| `1d13097` | Healthcheck mọi service chạy lâu, sửa Celery luôn unhealthy | Đã chạy thử từng lệnh trong container |
-| `f8b049c` | `mem_limit`, xoay vòng log Docker | Chưa thử với tải thật |
-| `0e802d8` | Revert phần đã sửa của DE/DO | 37/37 test pass |
+| `d7e9df1` | Khôi phục toàn bộ cấu hình Platform từ nhánh backup: Trino `rules.json` + TLS + mật khẩu, `trino-proxy`, Valkey có mật khẩu, user MinIO, jar có sẵn trong image, `mem_limit`, healthcheck, `pg-backup` sao lưu mọi DB | ✅ Đã chạy trên Docker |
+| `0e0d93e` | Chốt bucket `lakehouse`; `trino-proxy` tự tra lại IP Trino | ✅ 4 pipeline, DQ, Superset, `daily_report`, thử khởi động lại Trino |
+
+Các commit cũ (`085b1b2` … `0e802d8`) còn ở nhánh `backup/truoc-khi-quay-ve-cc20eda-20261206`; nội dung Platform của chúng đã nằm trong `d7e9df1`.
 
 ## 4. Kế hoạch triển khai
 
@@ -183,7 +206,8 @@ HA/scale trên Kubernetes, SSO, KMS, mã hoá at-rest cho MinIO, giám sát bằ
 
 | Việc | Chủ | Vì sao | Platform đã cung cấp |
 |---|---|---|---|
-| `daily_report_dag.py` đang gọi `http://trino:8080` không mật khẩu → luôn lỗi vì Trino bắt xác thực | DO | Báo cáo hằng ngày không gửi được | Connection `trino_default` (HTTPS 8443, `airflow_service`), CA tại `TRINO_CA_CERT`, thư viện `trino` trong image. Mẫu code: commit `513257f` |
+| `daily_report_dag.py` gọi Trino qua HTTP không mật khẩu. **Đã chạy được** nhờ `trino-proxy`, không phải sửa DAG. Khi DO chuyển sang HTTPS thì Platform gỡ proxy | DO | Bỏ được một service trung gian | Connection `trino_default` (HTTPS 8443, `airflow_service`), CA tại `TRINO_CA_CERT`, thư viện `trino` trong image |
+| 3 DAG `dataops_task1` (`bronze_ingestion_test`, …) gọi `--config` và script DE đã xoá. Cả 9 DAG đang tạm dừng | DO (+ trưởng nhóm) | Không chạy theo lịch | Hạ tầng sẵn sàng; bật lại DAG là quyết định của nhóm |
 | Bảo trì bảng Iceberg (`expire_snapshots`, `rewrite_data_files`, `rewrite_manifests`) và TBLPROPERTIES dọn metadata | DE | Snapshot và file nhỏ tăng mãi, MinIO đầy dần | Pool `spark`, runtime Spark. Mẫu job + test: commit `236ca55` |
 | Nối cảnh báo Telegram/Slack (`common/alerting.py`) vào `DAG_ARGS` | DO | Hiện chỉ có email | SMTP Mailpit |
 | MERGE theo khoảng partition, lệch lịch 3 DAG master, `lookback` watermark, theo dõi file CSV đã nạp | DE | Hiệu năng và dữ liệu đúng (báo cáo P2) | — |
