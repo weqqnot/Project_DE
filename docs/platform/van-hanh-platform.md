@@ -33,19 +33,71 @@ docker compose config | grep -E 'CATALOG_URI|CATALOG_WAREHOUSE'
 
 Trong các lệnh bên dưới, `<DB catalog>` là tên DB lấy từ `CATALOG_URI`.
 
-## 2. Giới hạn RAM từng container
+## 2. RAM: chuẩn theo máy yếu nhất của nhóm (12 GB)
 
-`mem_limit` được đặt trong `docker-compose.yml` theo số đo thực tế tháng 12/2026:
+### 2.1. Cấu hình WSL trên từng máy
 
-| Service | Giới hạn |
-|---|---|
-| Oracle | 2.5G |
-| Trino | 2.5G |
-| `spark-worker` | 3.5G |
-| `airflow-scheduler` (chứa cả Spark driver) | 3G |
-| Các service khác | 64M–1.5G |
+Docker Desktop chạy trong WSL2. Mặc định WSL chỉ được dùng 50% RAM máy, nên máy 12 GB chỉ còn khoảng 6 GB cho Docker, **không đủ** chạy stack. Mỗi thành viên tạo file `C:\Users\<tên>\.wslconfig` theo quy tắc:
 
-Service vượt giới hạn thì chỉ service đó bị kill rồi được `restart: unless-stopped` dựng lại.
+> **RAM cho WSL = tổng RAM máy − 4 GB** (để Windows còn chỗ chạy), **tối đa 12 GB**; swap 4 GB.
+
+| RAM máy | `memory=` | `swap=` |
+|---|---|---|
+| 12 GB | `8GB` | `4GB` |
+| 16 GB | `12GB` | `4GB` |
+| 20 GB trở lên | `12GB` | `4GB` |
+
+```ini
+[wsl2]
+memory=8GB
+swap=4GB
+```
+
+Áp dụng theo thứ tự:
+1. Quit Docker Desktop.
+2. Chạy `wsl --shutdown`.
+3. Mở lại Docker Desktop.
+4. Kiểm tra bằng `docker info --format '{{.MemTotal}}'`.
+
+Rollback: xoá file `.wslconfig`.
+
+### 2.2. Số đo thật trên máy giả lập 12 GB (06/12/2026)
+
+Điều kiện đo:
+- WSL giới hạn 8 GB + 4 GB swap.
+- Dựng lại **toàn bộ** 4 pipeline từ bảng rỗng: 1 triệu khách hàng, 550 nghìn dòng sales.
+- Đo mỗi 5 giây.
+
+| Service | Giới hạn (`mem_limit`) | Đỉnh đo được | Ghi chú |
+|---|---|---|---|
+| `spark-worker` | 3.5G | 2.8 GB | Executor 2 GB do DE đặt (`spark.executor.memory`), không đổi |
+| `oracle-db` | 2.5G | 2.0 GB | Nguồn dữ liệu |
+| `airflow-scheduler` | 3G | 1.8 GB | Chứa cả Spark driver 1 GB |
+| `minio` | 1G | 0.9 GB | `GOMEMLIMIT=512MiB` |
+| `trino` | 1.5G | 0.7 GB | Heap 1 GB (`jvm.config`), mỗi truy vấn tối đa 640 MB |
+| `airflow-webserver` | 1.5G | 0.7 GB | 2 gunicorn worker |
+| Superset (web, worker, beat) | 1.5G / 1G / 512M | 0.9 GB tổng | |
+| `iceberg-rest` | 640M | 0.2 GB | Heap 384 MB |
+| `spark-master` | 512M | 0.2 GB | `SPARK_DAEMON_MEMORY=256m` |
+| Còn lại (Postgres, Valkey, Mailpit, proxy, backup) | | 0.15 GB | |
+
+Kết quả:
+- 4 pipeline `success`, chạy 29 phút (máy WSL 9.6 GB chạy 23 phút).
+- Không container nào bị OOM hay khởi động lại.
+- Lúc nặng nhất, máy còn 1.1 GB trống và dùng 3 GB swap.
+
+**Máy 12 GB chạy được nhưng sát ngưỡng.** Khi chạy pipeline lớn mà không cần Superset, có thể tạm dừng Superset để có thêm khoảng 0.9 GB:
+
+```bash
+docker compose stop superset superset-worker superset-beat   # tạm dừng
+docker compose start superset superset-worker superset-beat  # bật lại
+```
+
+Cảnh báo Alerts & Reports của DO cũng dừng trong thời gian đó.
+
+### 2.3. Khi một service bị kill
+
+Service vượt `mem_limit` thì chỉ service đó bị kill, rồi được `restart: unless-stopped` dựng lại.
 
 ```bash
 # Container nào vừa bị kill vì vượt mem_limit? (true = OOM)
@@ -152,9 +204,31 @@ DB `airflow` và `superset` khôi phục theo cách tương tự: dừng service
 
 Các bảng theo mô hình dữ liệu cũ được đổi tên (không xoá) để giữ lại:
 - Bucket `lakehouse` (đang dùng): `lakehouse.legacy_20261206.<layer>_<bảng>`, gồm 21 bảng, làm ngày 06/12.
+- Bucket `lakehouse`: `lakehouse.legacy_20261206b.<layer>_<bảng>`, gồm 14 bảng mô hình mới, cất lại trước lần thử máy 12 GB ngày 06/12.
 - Bucket `warehouse` (dự phòng): `legacy_20261205`, làm ngày 05/12.
 
 Các bảng legacy **dùng chung đường dẫn file** với bảng mới trên MinIO.
 
 - **Không chạy `remove_orphan_files`** trên bucket warehouse khi còn giữ các bảng legacy, vì thao tác này sẽ xoá file của bảng kia.
 - Khi chắc chắn không cần nữa, dọn bằng `DROP TABLE lakehouse.legacy_20261205.<bảng> PURGE`. Lệnh này chỉ xoá file mà metadata của chính bảng đó tham chiếu.
+
+## 7. Đánh giá image (06/12/2026)
+
+Tiêu chí chọn image:
+- Nguồn gốc rõ ràng, còn được vá lỗi bảo mật.
+- Đủ tính năng.
+- Không ảnh hưởng code DE/DO.
+
+| Image | Tình trạng | Quyết định | Lý do |
+|---|---|---|---|
+| `bitnamilegacy/minio:2025.4.22` | Không còn được vá | **Giữ, có ghi rủi ro** | MinIO Community Edition đã dừng phát hành image từ 10/2025 và lưu trữ repo từ 04/2026. Thay thế (SeaweedFS, Garage, RustFS, fork `pgsty/silo`) phải chuyển dữ liệu và **làm hỏng `docs/healthcheck_all.py` của DO**, vì script này gọi `mc` trong container `minio`. MinIO chỉ mở cổng trên `127.0.0.1`, đã tách user ứng dụng. Ghi vào báo cáo là việc phải làm khi lên production |
+| `tabulario/iceberg-rest:1.6.0` | Không còn cập nhật | **Giữ** | Bản chính thức `apache/iceberg-rest-fixture` là image dùng cho kiểm thử và **không có driver PostgreSQL** (apache/iceberg#14802). Chuyển sang Polaris, Lakekeeper hoặc Nessie phải chuyển catalog, rủi ro cao trước hạn 12/12. Image không mở cổng ra ngoài; khớp client Iceberg 1.6.1 của DE |
+| `lakehouse-superset:3.1.0` | Hết hỗ trợ | **Giữ** | Nâng lên 4.x/5.x có thể làm hỏng `setup_alerts_reports.py` và `ops_dashboard.py` của DO |
+| `trinodb/trino:455` | Cũ nhưng là image chính thức | Giữ | Hoạt động ổn, đã có TLS, mật khẩu và phân quyền |
+| `postgres:16.16-alpine`, `valkey/valkey:8.1.9-alpine`, `nginx:1.28.3-alpine`, `axllent/mailpit:v1.34.1` | Image chính thức, có cố định phiên bản | Giữ | |
+| `gvenzl/oracle-xe:21-slim` | Image cộng đồng phổ biến | Giữ | Nguồn dữ liệu của DE |
+| `lakehouse-spark`, `lakehouse-airflow` | Tự build, jar kiểm SHA-256 | Giữ | Xem `bo-image-da-chot.md` |
+
+Nguồn tham khảo:
+- MinIO: https://vonng.com/en/db/minio-is-dead/ và https://www.stablebuild.com/blog/minio-images-disappeared-from-docker-hub
+- Iceberg REST fixture: https://github.com/apache/iceberg/issues/14802

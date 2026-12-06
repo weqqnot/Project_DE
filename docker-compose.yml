@@ -138,10 +138,14 @@ services:
   minio:
     image: bitnamilegacy/minio:2025.4.22-debian-12-r2
     container_name: minio
-    mem_limit: 1536m
+    # Ngan sach RAM chuan theo may 12 GB (xem docs/platform/van-hanh-platform.md muc 2)
+    mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
     environment:
+      # MinIO viet bang Go: GOMEMLIMIT bao Go don rac som khi bo nho cham 512 MB,
+      # thay vi giu ~700 MB cache. Du lieu lab nho nen khong anh huong toc do.
+      GOMEMLIMIT: 512MiB
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_DEFAULT_BUCKETS: lakehouse
@@ -249,7 +253,7 @@ services:
   iceberg-rest:
     image: tabulario/iceberg-rest:1.6.0
     container_name: iceberg-rest
-    mem_limit: 1g
+    mem_limit: 640m
     logging: *default-logging
     restart: unless-stopped
     depends_on:
@@ -261,6 +265,8 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *s3-env  # key MinIO (AWS_*) để S3FileIO ghi metadata bảng
+      # Heap Java tối đa 384 MB (catalog chỉ đọc/ghi con trỏ bảng, không xử lý dữ liệu)
+      JAVA_TOOL_OPTIONS: "-Xmx384m"
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
       CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog_lakehouse
       CATALOG_JDBC_USER: iceberg
@@ -286,9 +292,12 @@ services:
   spark-master:
     <<: *spark-common
     container_name: spark-master
-    mem_limit: 1280m
+    mem_limit: 512m
     logging: *default-logging
     command: [ "/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master" ]
+    environment:
+      # Heap cua tien trinh Master (chi dieu phoi, khong xu ly du lieu). Mac dinh 1 GB la thua.
+      SPARK_DAEMON_MEMORY: 256m
     # Khong publish 7077: Spark standalone khong co auth; Airflow submit qua lakehouse_net
     ports:
       - "127.0.0.1:8080:8080"
@@ -314,6 +323,9 @@ services:
     environment:
       <<: *s3-env
       SPARK_WORKER_OPTS: "-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.appDataTtl=86400"
+      # Heap cua tien trinh Worker (chi quan ly executor). Executor chay JVM rieng,
+      # RAM executor van do DE dat trong spark-defaults.conf (spark.executor.memory), khong doi.
+      SPARK_DAEMON_MEMORY: 256m
     ports:
       - "127.0.0.1:8081:8081"
     volumes:
@@ -329,7 +341,8 @@ services:
   trino:
     image: trinodb/trino:455
     container_name: trino
-    mem_limit: 2560m
+    # Heap Java 1 GB (jvm.config) + phan ngoai heap ~0.5 GB
+    mem_limit: 1536m
     logging: *default-logging
     restart: unless-stopped
     env_file:
