@@ -2,12 +2,30 @@
 
 > Chủ sở hữu: Data Platform. Tài liệu chung `docs/lenh-van-hanh-giam-sat.md` do DE/DO quản lý. File này chỉ gồm thao tác vận hành của các thành phần Platform.
 
-## 1. Tên DB catalog Iceberg đang dùng
+## 1. Bucket và DB catalog Iceberg (chốt 06/12/2026)
 
-- Mặc định trong repo, DB là `iceberg_catalog_lakehouse` và warehouse là `s3://lakehouse/`.
-- Máy có thể dùng file override qua `COMPOSE_FILE` trong `.env` để trỏ sang DB và warehouse khác, ví dụ `iceberg_catalog` và `s3://warehouse/`.
+**Dùng bucket `lakehouse` với DB catalog `iceberg_catalog_lakehouse`**, đúng như cấu hình trong repo.
 
-Kiểm tra cấu hình thật đang chạy trước mọi thao tác sao lưu hoặc khôi phục:
+| | `lakehouse` (đang dùng) | `warehouse` (dự phòng, chỉ đọc) |
+|---|---|---|
+| Ai dùng | Repo, máy mọi thành viên, đề bài ("MinIO có bucket lakehouse") | Chỉ máy của Platform, qua file override ngoài repo, từ 27/11 đến 06/12 |
+| DB catalog | `iceberg_catalog_lakehouse` | `iceberg_catalog` |
+| Dữ liệu | Dựng lại ngày 06/12 bằng 4 pipeline của DE | Bản đúng mô hình mới ngày 05/12, cùng các namespace test |
+
+Vì sao chọn `lakehouse`:
+1. Code DE/DO **không ghi tên bucket nào**. Spark chỉ gọi catalog `lakehouse`, còn vị trí lưu do `iceberg-rest` quyết định (`CATALOG_WAREHOUSE`). Đổi bucket vì thế không phải sửa code của họ.
+2. Ai clone repo về cũng chạy ra đúng cấu hình này, không phụ thuộc file riêng của một máy.
+3. File override cũ còn **thay luôn** `spark-defaults.conf` và `iceberg.properties` của repo bằng bản cũ: ghi cứng mật khẩu root MinIO, tải jar qua Maven lúc chạy, không giới hạn RAM cho driver. Bỏ override thì cấu hình đã chốt của Platform mới thực sự có hiệu lực.
+
+Bucket `warehouse` vẫn được giữ, vì hai lý do:
+- `docs/healthcheck_all.py` của DO kiểm tra bucket này có tồn tại.
+- Nó là bản dự phòng.
+
+User ứng dụng `lakehouse-app` vẫn có quyền trên cả hai bucket (`MINIO_APP_BUCKETS=warehouse,lakehouse` trong `.env`) để quay lại được khi cần.
+
+**Quay lại `warehouse`:** bỏ dấu `#` trước dòng `COMPOSE_FILE` trong `.env` (bản sao lưu ở `backups/env/`), rồi chạy `docker compose up -d --remove-orphans`.
+
+Trước mọi thao tác sao lưu hoặc khôi phục, kiểm tra cấu hình đang có hiệu lực:
 
 ```bash
 docker compose config | grep -E 'CATALOG_URI|CATALOG_WAREHOUSE'
@@ -130,9 +148,13 @@ DB `airflow` và `superset` khôi phục theo cách tương tự: dừng service
 - `docker compose stop pg-backup`. Thao tác này không ảnh hưởng dữ liệu.
 - Tắt versioning: `mc version suspend local/<bucket>` và `mc ilm rule rm --all --force local/<bucket>`.
 
-## 6. Cảnh báo về namespace `legacy_20261205`
+## 6. Cảnh báo về namespace legacy
 
-Ngày 05/12, các bảng theo mô hình dữ liệu cũ được đổi tên sang `lakehouse.legacy_20261205.<layer>_<bảng>` để giữ lại. Các bảng này **dùng chung đường dẫn file** với bảng mới trên MinIO.
+Các bảng theo mô hình dữ liệu cũ được đổi tên (không xoá) để giữ lại:
+- Bucket `lakehouse` (đang dùng): `lakehouse.legacy_20261206.<layer>_<bảng>`, gồm 21 bảng, làm ngày 06/12.
+- Bucket `warehouse` (dự phòng): `legacy_20261205`, làm ngày 05/12.
+
+Các bảng legacy **dùng chung đường dẫn file** với bảng mới trên MinIO.
 
 - **Không chạy `remove_orphan_files`** trên bucket warehouse khi còn giữ các bảng legacy, vì thao tác này sẽ xoá file của bảng kia.
 - Khi chắc chắn không cần nữa, dọn bằng `DROP TABLE lakehouse.legacy_20261205.<bảng> PURGE`. Lệnh này chỉ xoá file mà metadata của chính bảng đó tham chiếu.

@@ -90,7 +90,8 @@ Ngày 06/12, nhánh `ngntrongnam` được đưa về `cc20eda` (bản merge cod
    - Pool `spark` có 1 slot. Connection `spark_default`.
 2. **Catalog:**
    - REST catalog `iceberg-rest`.
-   - Tên DB catalog và warehouse có thể bị file override cục bộ thay đổi. Sao lưu tự động lấy mọi DB nên không bỏ sót.
+   - Bucket `lakehouse`, DB catalog `iceberg_catalog_lakehouse`, đúng như repo. Chốt ngày 06/12; lý do ở `van-hanh-platform.md` mục 1.
+   - Sao lưu tự động lấy mọi DB nên không bỏ sót.
 3. **Trino:**
    - Có hai catalog: `iceberg` và `oracle`.
    - Superset kết nối HTTPS 8443 bằng `superset_service`.
