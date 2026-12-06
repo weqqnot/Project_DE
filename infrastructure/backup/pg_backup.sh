@@ -88,15 +88,20 @@ cleanup_old_backups() {
 }
 
 # ---------- Vòng lặp chính ----------
+# Lần lỗi thì thử lại sau 5 phút thay vì chờ cả ngày.
+# Ví dụ: khi Docker khởi động lại, container này có thể chạy trước khi Postgres
+# sẵn sàng -> lần đầu lỗi "Connection refused"; 5 phút sau thử lại là được.
+RETRY_SECONDS=300
+
 while true; do
     if backup_once; then
         # Healthcheck trong docker-compose.yml nhìn ngày sửa của file này:
         # quá 36 giờ chưa được cập nhật -> container báo "unhealthy".
         touch "$BACKUP_DIR/.last_success"
+        cleanup_old_backups
+        sleep "$INTERVAL_SECONDS"
     else
-        echo "[pg_backup] THAT BAI, xem log phia tren" >&2
+        echo "[pg_backup] THAT BAI, thu lai sau $RETRY_SECONDS giay" >&2
+        sleep "$RETRY_SECONDS"
     fi
-
-    cleanup_old_backups
-    sleep "$INTERVAL_SECONDS"
 done
