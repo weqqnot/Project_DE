@@ -1,0 +1,70 @@
+# =====================================================================
+# CI CỦA DATA PLATFORM (GitHub Actions)
+# =====================================================================
+# Chạy tự động mỗi khi push hoặc mở pull request. Gồm 3 việc độc lập:
+#   1. cau-hinh : docker-compose.yml hợp lệ, script shell và Dockerfile không có lỗi nặng
+#   2. test-de  : chạy bộ test pytest SẴN CÓ của Data Engineer (không sửa test)
+#   3. tom-tat  : in kết quả
+# Không build image (image Spark biên dịch Python mất ~15 phút) và không cần .env thật:
+# dùng .env.example chỉ chứa giá trị mẫu, không có secret.
+# =====================================================================
+name: platform-ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read   # chỉ đọc code, không ghi gì lên repo
+
+jobs:
+  cau-hinh:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Lấy code
+        uses: actions/checkout@v4
+
+      - name: Kiểm tra docker-compose.yml bằng .env.example
+        run: |
+          cp .env.example .env
+          # .env.example cố tình để trống Fernet key (bắt mỗi máy tự sinh) -> CI sinh 1 key giả dùng 1 lần
+          echo "AIRFLOW__CORE__FERNET_KEY=$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" >> .env
+          docker compose config --quiet
+          echo "docker-compose.yml hop le"
+
+      - name: Kiểm tra script shell (shellcheck, chỉ báo lỗi nặng)
+        run: |
+          find infrastructure -name '*.sh' -print0 | xargs -0 shellcheck --severity=error
+
+      - name: Kiểm tra Dockerfile (hadolint, chỉ báo lỗi nặng)
+        run: |
+          for f in infrastructure/airflow/Dockerfile infrastructure/spark/Dockerfile infrastructure/superset/Dockerfile; do
+            echo "== $f"
+            docker run --rm -i hadolint/hadolint:v2.12.0 hadolint --failure-threshold error - < "$f"
+          done
+
+      - name: Kiểm tra cú pháp script nghiệm thu
+        run: python3 -m py_compile infrastructure/scripts/platform_check.py
+
+  test-de:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Lấy code
+        uses: actions/checkout@v4
+
+      - name: Cài Python 3.12 (giống Airflow và Spark trong Docker)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cài Java 17 (PySpark cần Java)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cài thư viện
+        run: pip install -r requirements.txt pytest==8.3.4
+
+      - name: Chạy test của DE (cấu hình trong pytest.ini)
+        run: pytest -q
