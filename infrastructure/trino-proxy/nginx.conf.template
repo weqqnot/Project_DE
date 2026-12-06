@@ -1,0 +1,54 @@
+# Proxy noi bo cho client cu goi Trino bang HTTP khong mat khau (vd DAG daily_report cua DataOps doc TRINO_HTTP_URL).
+# Nhan HTTP tren lakehouse_net -> goi Trino HTTPS 8443 bang tai khoan airflow_service (chi doc iceberg, khong thay oracle).
+# Trino van giu PASSWORD + cam truy van qua HTTP; proxy chi chuyen tiep API /v1/statement.
+# ${TRINO_BASIC_AUTH} do entrypoint.sh dien vao luc khoi dong, khong nam trong repo.
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+worker_processes 1;
+
+events {
+    worker_connections 256;
+}
+
+http {
+    access_log /dev/stdout;
+    client_body_temp_path /tmp/client_body;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/fastcgi;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+    server_tokens off;
+
+    server {
+        listen 8080;
+
+        location = /healthz {
+            access_log off;
+            return 200 "ok\n";
+        }
+
+        location /v1/statement {
+            proxy_pass https://trino:8443;
+            proxy_http_version 1.1;
+            proxy_ssl_trusted_certificate /etc/trino-ca/ca.crt;
+            proxy_ssl_verify on;
+            proxy_ssl_name trino;
+            proxy_ssl_server_name on;
+
+            # Ghi de danh tinh client gui len bang tai khoan dich vu da xac thuc
+            proxy_set_header Host trino:8443;
+            proxy_set_header Authorization "Basic ${TRINO_BASIC_AUTH}";
+            proxy_set_header X-Trino-User airflow_service;
+            proxy_set_header Accept-Encoding "";
+
+            # Trino tra nextUri/infoUri tro ve https://trino:8443 -> doi ve proxy de client di tiep qua proxy
+            sub_filter_types application/json;
+            sub_filter "https://trino:8443" "http://trino-proxy:8080";
+            sub_filter_once off;
+        }
+
+        location / {
+            return 403;
+        }
+    }
+}

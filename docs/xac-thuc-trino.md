@@ -44,10 +44,10 @@ New-Item -ItemType Directory -Force $authFolder | Out-Null
 $authMount = "type=bind,source=$authFolder,target=/work"
 $scriptMount = "type=bind,source=$trinoFolder\init-auth.sh,target=/init-auth.sh,readonly"
 
-docker run --rm -it --user 1000:1000 --mount $authMount --mount $scriptMount --entrypoint sh httpd:2.4 /init-auth.sh hocvien superset_service
+docker run --rm -it --user 1000:1000 --mount $authMount --mount $scriptMount --entrypoint sh httpd:2.4.71 /init-auth.sh hocvien superset_service airflow_service
 ```
 
-Script hỏi hai mật khẩu theo thứ tự `hocvien` để thực hành và `superset_service` để nối SQL Lab. Khi thấy `New password:`, nhập mật khẩu, nhấn Enter rồi nhập lại. Ký tự gõ sẽ được ẩn. Lưu hai mật khẩu ở nơi quản lý mật khẩu của em. Khi thấy `Trino authentication files are ready`, chuyển sang bước 2. Chạy lại lệnh để tiếp tục nếu lần trước dừng giữa chừng. Script giữ các tài khoản và chứng chỉ đã tạo.
+Script hỏi ba mật khẩu theo thứ tự `hocvien` để thực hành, `superset_service` để nối SQL Lab và `airflow_service` cho các DAG Airflow cần đọc Trino (Connection `trino_default`, ví dụ `daily_report` của DataOps). Ghi mật khẩu của `airflow_service` vào biến `TRINO_AIRFLOW_PASSWORD` trong `.env`. Script cũng chép chứng chỉ CA công khai sang `infrastructure/trino/.auth/public/ca.crt` để container Airflow kiểm tra TLS mà không cần thấy `password.db`. Máy đã tạo tài khoản trước đây chỉ cần chạy lại lệnh: tài khoản cũ được giữ, chỉ hỏi mật khẩu cho tài khoản mới. Khi thấy `New password:`, nhập mật khẩu, nhấn Enter rồi nhập lại. Ký tự gõ sẽ được ẩn. Lưu hai mật khẩu ở nơi quản lý mật khẩu của em. Khi thấy `Trino authentication files are ready`, chuyển sang bước 2. Chạy lại lệnh để tiếp tục nếu lần trước dừng giữa chừng. Script giữ các tài khoản và chứng chỉ đã tạo.
 
 Container tạo tệp chạy với mã người dùng và nhóm `1000:1000`, trùng với tài khoản trong image Trino. Git bỏ qua toàn bộ thư mục `.auth`. [Script tạo tệp](../infrastructure/trino/init-auth.sh) · [Docker · Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
 
@@ -169,7 +169,7 @@ Câu đầu phải trả về `superset_service`. Câu sau trả số dòng củ
 ```powershell
 $authFolder = (Resolve-Path 'infrastructure/trino/.auth').Path
 $authMount = "type=bind,source=$authFolder,target=/work"
-docker run --rm -it --user 1000:1000 --mount $authMount --entrypoint htpasswd httpd:2.4 -B -C 10 /work/files/password.db hocvien
+docker run --rm -it --user 1000:1000 --mount $authMount --entrypoint htpasswd httpd:2.4.71 -B -C 10 /work/files/password.db hocvien
 ```
 
 `-B` chọn bcrypt và `-C 10` đặt cost 10. Dùng lời nhắc nhập mật khẩu của `htpasswd` để tránh đưa mật khẩu lên dòng lệnh. Tùy chọn `-c` tạo lại tệp và xóa các tài khoản đã lưu. [Apache HTTP Server · htpasswd](https://httpd.apache.org/docs/2.4/programs/htpasswd.html#options)
@@ -231,3 +231,25 @@ SELECT * FROM iceberg.gold.fact_sales WHERE false;
 Hai câu đầu kiểm tra được quyền đọc Gold và Silver bằng cách trả về một hằng số. Trên lab, cả hai trả `1`. Câu cuối kiểm tra cú pháp, bảng và quyền ở bước phân tích câu `INSERT`. Kết quả lab là `true`. `EXPLAIN (TYPE VALIDATE)` chỉ xác thực câu lệnh SQL và không thực hiện ghi dữ liệu. [Trino 455 · EXPLAIN TYPE VALIDATE](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/sql/explain.md#explain-type-validate) · [Trino 455 · Kiểm tra quyền INSERT khi phân tích SQL](https://github.com/trinodb/trino/blob/455/core/trino-main/src/main/java/io/trino/sql/analyzer/StatementAnalyzer.java#L560-L570)
 
 Trên lab, `hocvien` cũng xem được chi tiết truy vấn do `superset_service` gửi. Trino từ chối khi `hocvien` yêu cầu chạy SQL dưới tên `superset_service`. Hai kết quả này phù hợp với cấu hình phân quyền mặc định của Trino. Superset hiện chỉ có một tài khoản quản trị hoạt động, nên mục này chưa kiểm tra việc phân quyền giữa hai người dùng Superset. [Trino 455 · Quyền của Web UI](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/admin/web-interface.md#authentication) · [Trino 455 · System access control](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/built-in-system-access-control.md)
+
+## 10. Phân quyền theo catalog (file `rules.json`)
+
+Trước đây mọi tài khoản đăng nhập được đều có toàn quyền trên cả catalog `oracle`, tức là có thể `INSERT`/`DELETE`/`DROP` thẳng vào DB nguồn qua Trino. Từ bản này Trino bật phân quyền theo file: `infrastructure/trino/etc/access-control.properties` trỏ tới `infrastructure/trino/etc/rules.json`. Trino áp dụng **luật đầu tiên khớp**, đọc từ trên xuống; không khớp luật nào thì bị từ chối. Trino đọc lại file mỗi 60 giây nên sửa quyền không cần restart. [Trino · File-based access control](https://trino.io/docs/current/security/file-system-access-control.html)
+
+| Tài khoản | `iceberg` | `oracle` | `system` |
+|---|---|---|---|
+| `superset_service`, `airflow_service` | chỉ đọc | không thấy | chỉ đọc |
+| Người dùng khác (vd `hocvien`, DE/vận hành) | toàn quyền (xoá/nạp lại bảng, xem `lenh-van-hanh-giam-sat.md` mục 4) | chỉ đọc | chỉ đọc |
+
+Kiểm tra sau khi bật:
+
+```powershell
+# superset_service không ghi được vào Gold và không thấy catalog oracle
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user superset_service --password --execute "SHOW CATALOGS; EXPLAIN (TYPE VALIDATE) DELETE FROM iceberg.gold.dim_date WHERE 1 = 0"
+# hocvien không ghi được vào Oracle
+docker compose exec trino trino --server https://localhost:8443 --truststore-path /run/trino-auth/tls/ca.crt --user hocvien --password --execute "EXPLAIN (TYPE VALIDATE) DELETE FROM oracle.lakehouse.customers WHERE 1 = 0"
+```
+
+Kết quả đúng: lệnh đầu chỉ liệt kê `iceberg` và `system` rồi báo `Access Denied` ở câu `DELETE`; lệnh sau báo `Access Denied`.
+
+**Rollback:** xoá `infrastructure/trino/etc/access-control.properties` rồi `docker compose restart trino`. Trino quay về mặc định cho phép tất cả.
