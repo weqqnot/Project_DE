@@ -22,7 +22,13 @@
 | Thời gian | Khoảng 1–2 giờ (lần đầu phải tải khoảng 18 GB image) |
 | Mạng Internet | Có, để tải phần mềm và image |
 
-**Lưu ý quan trọng:** mỗi máy chỉ chạy được **một** bộ hạ tầng này, vì tên container và cổng đã được cố định. Nếu máy đã có một bộ đang chạy, tắt nó trước (`docker compose stop` trong thư mục cũ).
+**Lưu ý quan trọng:** mỗi máy chỉ chạy được **một** bộ hạ tầng này, vì tên container và cổng đã được cố định. Nếu máy đã từng chạy một bộ ở thư mục khác, vào thư mục đó và gỡ container của nó:
+
+```powershell
+docker compose down
+```
+
+Lệnh này **giữ nguyên dữ liệu**. Chỉ `docker compose stop` thì **chưa đủ**: container đã dừng vẫn giữ tên, nên bộ mới không tạo được container.
 
 Muốn hiểu từng thành phần là gì, đọc `docs/platform/kien-thuc-data-platform.md`. Tài liệu này chỉ hướng dẫn **làm**.
 
@@ -242,7 +248,10 @@ docker compose ps -a --format "table {{.Service}}\t{{.Status}}"
 Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi chạy lại lệnh.
 
 **Nếu lỗi:**
-- `port is already allocated`: một chương trình khác trên máy đang dùng cổng đó. Thường gặp nhất là Postgres cài sẵn trên Windows. Xem `docs/platform/runbook-ha-tang.md` mục 1.
+- `ports are not available ... 5432`: máy em có sẵn PostgreSQL cài trên Windows đang dùng cổng 5432. Mở `.env`, đổi `POSTGRES_HOST_PORT=5432` thành `POSTGRES_HOST_PORT=5433`, lưu file, rồi chạy lại `docker compose up -d`.
+- Cổng khác bị chiếm (`port is already allocated`): xem `docs/platform/runbook-ha-tang.md` mục 1.
+- `dependency failed to start: container trino is unhealthy`: lần đầu Trino khởi động hơi chậm. Đợi 1 phút rồi chạy lại `docker compose up -d`.
+- `The container name ... is already in use`: máy còn container của một bộ cũ. Xem lưu ý ở bước 0.
 - Một service `Exited (1)` hoặc `unhealthy`: xem lỗi bằng `docker compose logs --tail 50 <tên service>`, rồi tra `docs/platform/runbook-ha-tang.md`.
 - `trino-proxy` dừng và báo thiếu mật khẩu: kiểm tra lại bước 5.3.
 
@@ -386,6 +395,8 @@ EXIT SUCCESS
 
 **Đúng khi thấy:** bảng kết quả có 4 dòng, cột `ROW_COUNT` đều bằng `1`.
 
+Nếu dòng đầu tiên báo `SP2-0734: unknown command beginning "WHENEVER ..."` thì **bỏ qua**: đó là ký tự ẩn PowerShell thêm vào đầu văn bản, không ảnh hưởng kết quả.
+
 **Nếu lỗi:**
 - `Source tables already exist`: Oracle đã có dữ liệu. Bỏ qua bước 9.1.
 - Lỗi khác bắt đầu bằng `ORA-`: chép nguyên dòng lỗi gửi nhóm.
@@ -444,7 +455,7 @@ Mỗi quy trình trong Airflow gọi là một **DAG**. Có 4 DAG chính:
 **Làm:**
 1. Mở http://localhost:8083 và đăng nhập. Tên và mật khẩu là `AIRFLOW_ADMIN_USER` và `AIRFLOW_ADMIN_PASSWORD` trong `.env`.
 2. Bật công tắc (nút gạt bên trái tên DAG) cho **`sales_pipeline` trước**, rồi bật 3 DAG còn lại.
-3. Với từng DAG `customers_pipeline`, `stores_pipeline`, `products_pipeline`: bấm vào tên DAG, rồi bấm nút **▶ (Trigger DAG)** ở góc phải.
+3. Thường thì ngay khi bật công tắc, Airflow **tự chạy** 3 DAG `customers_pipeline`, `stores_pipeline`, `products_pipeline`: cột **Runs** hiện vòng tròn màu xanh lá nhạt. Nếu sau 1 phút DAG nào vẫn chưa chạy, bấm vào tên DAG đó rồi bấm nút **▶ (Trigger DAG)** ở góc phải.
 4. Đợi khoảng **10–15 phút**. Các DAG chạy **lần lượt từng cái một**, nên thấy ô màu xám hoặc chữ `scheduled` là bình thường.
 5. Khi 3 DAG trên xanh hết, `sales_pipeline` tự chạy. Đợi nó xanh.
 6. Kiểm tra kết quả: vào **Superset → SQL Lab** (bước 8), chạy:
@@ -478,7 +489,7 @@ UNION ALL SELECT 'Gold', count(*) FROM iceberg.gold.fact_sales
 2. Đợi cả 4 DAG xanh (giống bước 10).
 3. Chạy lại câu SQL ở bước 10.6.
 
-**Đúng khi thấy:** số dòng **giữ nguyên** như lần trước: Bronze `2`, Silver `2`, Gold `2`. Trong Airflow, các task Bronze có thể hiện màu hồng (**skipped**), nghĩa là "không có dữ liệu mới nên không làm gì". Đó là kết quả đúng.
+**Đúng khi thấy:** số dòng **giữ nguyên** như lần trước: Bronze `2`, Silver `2`, Gold `2`. Trong Airflow, các task Bronze và Silver hiện màu hồng (**skipped**), nghĩa là "không có dữ liệu mới nên không làm gì". Đó là kết quả đúng.
 
 ---
 
