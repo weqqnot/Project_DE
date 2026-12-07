@@ -315,7 +315,7 @@ Lúc rảnh cả stack dùng ~5.6 GB. Máy cần **tối thiểu 10 GB RAM cấp
 | Superset SQL Lab → Trino (người dùng chạy thật) | `SELECT … current_user` trên kết nối `Trino - Iceberg` (HTTPS 8443, user `superset_service`): **success** |
 | Quyền `superset_service` trên Trino | Đọc `iceberg.gold.fact_sales` (547.661 dòng): được. Đọc catalog `oracle`, `CREATE TABLE`, `DELETE` trên `iceberg`: **bị chặn** (`PERMISSION_DENIED`) |
 
-Pipeline đầy đủ của DE/DO (06/12): 4 DAG `*_pipeline` và `daily_report` đều `success` trên bộ image này. Chi tiết ở `docs/platform/ke-hoach-ghep-noi-de-do.md` mục 4.
+Pipeline đầy đủ của DE/DO (06/12): 4 DAG `*_pipeline` và `daily_report` đều `success` trên bộ image này. Số liệu kiểm chứng ở `docs/platform/pham-vi-va-ke-hoach-data-platform.md` mục 1.
 
 ## Nguồn
 
