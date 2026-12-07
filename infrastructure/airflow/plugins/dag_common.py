@@ -88,10 +88,15 @@ SPARK_ARGS = {"conn_id": "spark_default", "deploy_mode": "client", "pool": "spar
 # 3. Hàm tạo task cho từng tầng
 # =====================================================================
 
-def bronze_task(table: str, source: str) -> IngestOperator:
-    """Nạp 1 nguồn (oracle | csv) của 1 bảng vào Bronze. Không có dữ liệu mới -> task Skipped."""
+def bronze_task(table: str, source: str, task_id: str | None = None) -> IngestOperator:
+    """Nạp 1 nguồn (oracle | csv) của 1 bảng vào Bronze. Không có dữ liệu mới -> task Skipped.
+
+    task_id: mặc định 'bronze_<source>' (dùng cho DAG riêng từng bảng).
+             Khi gom nhiều bảng vào chung 1 TaskGroup (như full_pipeline_DAG), truyền thêm
+             task_id=f'bronze_{table}_{source}' để tránh trùng task_id.
+    """
     return IngestOperator(
-        task_id=f"bronze_{source}",
+        task_id=task_id or f"bronze_{source}",
         application=f"{SRC}/ingestion/bronze_ingestor.py",
         application_args=["--source", source, "--tables", table, *RUN_CONTEXT_ARGS],
         trigger_rule="all_done",  # 2 nguồn độc lập: Oracle lỗi / không có gì mới thì CSV vẫn chạy
