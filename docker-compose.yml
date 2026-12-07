@@ -50,8 +50,8 @@ x-airflow-common: &airflow-common
     AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     # Bat buoc co Fernet key: khong co thi Airflow luu mat khau Connection/Variable dang ro trong Postgres.
-    # Sinh key: docs/dung-may-moi.md muc 8.2. Doi key: AIRFLOW__CORE__FERNET_KEY=moi,cu roi airflow rotate-fernet-key
-    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/dung-may-moi.md muc 8.2)}
+    # Sinh key: docs/dung-may-moi.md buoc 4. Doi key: AIRFLOW__CORE__FERNET_KEY=moi,cu roi airflow rotate-fernet-key
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/dung-may-moi.md buoc 4)}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
