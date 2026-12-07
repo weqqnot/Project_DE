@@ -8,10 +8,10 @@ from airflow import DAG
 
 from dag_common import DAG_ARGS, bronze_task, done_task, silver_task
 
+
 with DAG(dag_id="customers_pipeline", schedule="@daily", tags=["customers"], doc_md=__doc__, **DAG_ARGS):
-    (
-        bronze_task("customers", "oracle")
-        >> bronze_task("customers", "csv")  # nối tiếp: 2 nguồn ghi chung bảng bronze.customers
-        >> silver_task("customers")
-        >> done_task("customers")
-    )
+    oracle = bronze_task("customers", "oracle")
+    csv = bronze_task("customers", "csv")
+
+    ( [oracle, csv] >> silver_task("customers") >> done_task("customers"))
+

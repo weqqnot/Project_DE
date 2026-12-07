@@ -15,13 +15,13 @@
 defaults:
   catalog: lakehouse
   namespace: bronze
-  oracle:                        # mặc định cho mọi nguồn oracle, khai báo trong nguồn sẽ đè lên
-    schema: LAKEHOUSE            # schema nguồn trên Oracle (ghi vào audit log)
-    load_mode: incremental       # ghi vào audit.etl_run_log.load_mode
+  oracle: # mặc định cho mọi nguồn oracle, khai báo trong nguồn sẽ đè lên
+    schema: LAKEHOUSE # schema nguồn trên Oracle (ghi vào audit log)
+    load_mode: incremental # ghi vào audit.etl_run_log.load_mode
     watermark_column: updated_at # cột nguồn dùng để chỉ đọc phần mới
-    fetch_size: 10000            # số dòng JDBC kéo về mỗi lượt
-    num_partitions: 1            # số luồng đọc JDBC song song (1 = đọc đơn luồng)
-  csv:                           # mặc định cho mọi nguồn csv
+    fetch_size: 10000 # số dòng JDBC kéo về mỗi lượt
+    num_partitions: 1 # số luồng đọc JDBC song song (1 = đọc đơn luồng)
+  csv: # mặc định cho mọi nguồn csv
     load_mode: incremental
     header: true
     delimiter: ","
@@ -36,7 +36,7 @@ tables:
       - system: oracle
         table: CUSTOMERS
         num_partitions: 4
-        partition_column: updated_at   # cột chia luồng đọc JDBC (mặc định = watermark_column)
+        partition_column: updated_at # cột chia luồng đọc JDBC (mặc định = watermark_column)
         columns:
           customer_key: customer_key
           gender: gender
@@ -51,7 +51,7 @@ tables:
           is_deleted: is_deleted
           updated_at: updated_at
       - system: csv
-        folder: customers              # data/customers/YYYY-MM-DD.csv
+        folder: customers # data/customers/YYYY-MM-DD.csv
         columns:
           customer_key: customer_key
           gender: gender
