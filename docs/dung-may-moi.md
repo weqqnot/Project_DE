@@ -9,7 +9,7 @@
 ## Bước 0. Trước khi bắt đầu
 
 **Sau khi làm xong, em có:**
-- Một "nhà máy dữ liệu" mini gồm 20 chương trình chạy trong Docker.
+- Một "nhà máy dữ liệu" mini gồm 19 chương trình chạy trong Docker.
 - Dữ liệu mẫu đi qua 3 tầng: **Bronze** (thô) → **Silver** (sạch) → **Gold** (sẵn để báo cáo).
 - Truy vấn được dữ liệu bằng SQL trên trình duyệt (Superset).
 
@@ -222,7 +222,7 @@ docker run --rm -it --user 1000:1000 --mount $authMount --mount $scriptMount --e
 
 ## Bước 6. Bật toàn bộ hạ tầng
 
-**Để làm gì:** tải image, build các phần riêng của dự án, rồi bật cả 20 chương trình.
+**Để làm gì:** tải image, build các phần riêng của dự án, rồi bật cả 19 chương trình.
 
 **Làm:**
 
@@ -243,7 +243,7 @@ docker compose ps -a --format "table {{.Service}}\t{{.Status}}"
 | Service | Trạng thái đúng |
 |---|---|
 | `minio-init`, `airflow-init`, `superset-init`, `airflow-log-cleanup` | `Exited (0)`. Đây là các chương trình chạy **một lần** để chuẩn bị, xong thì tự tắt |
-| Tất cả service còn lại (16 service) | `Up ... (healthy)` |
+| Tất cả service còn lại (15 service) | `Up ... (healthy)` |
 
 Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi chạy lại lệnh.
 
@@ -253,7 +253,6 @@ Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi ch�
 - `dependency failed to start: container trino is unhealthy`: lần đầu Trino khởi động hơi chậm. Đợi 1 phút rồi chạy lại `docker compose up -d`.
 - `The container name ... is already in use`: máy còn container của một bộ cũ. Xem lưu ý ở bước 0.
 - Một service `Exited (1)` hoặc `unhealthy`: xem lỗi bằng `docker compose logs --tail 50 <tên service>`, rồi tra `docs/platform/runbook-ha-tang.md`.
-- `trino-proxy` dừng và báo thiếu mật khẩu: kiểm tra lại bước 5.3.
 
 ---
 

@@ -123,24 +123,19 @@ done
 docker compose up -d --build --remove-orphans
 ```
 
-## 4. `trino-proxy` (cầu nối cho `daily_report` của DataOps)
+## 4. Lối đọc Trino cho DAG và script (HTTPS)
 
-`daily_report` gọi Trino qua HTTP bằng `TRINO_HTTP_URL` và chỉ gửi header `X-Trino-User`. Trino chỉ nhận HTTPS kèm mật khẩu. `trino-proxy` nối hai bên như sau:
-- Chỉ nằm trong `lakehouse_net` và chỉ cho đường `/v1/statement`.
-- Xác thực với Trino bằng `airflow_service` (chỉ đọc `iceberg`). Danh tính client gửi lên bị ghi đè.
+Mọi DAG hoặc script chạy trong Airflow muốn đọc Trino đều đi **một lối duy nhất**: HTTPS cổng 8443, có mật khẩu.
+- Tài khoản: Connection `trino_default` (biến `AIRFLOW_CONN_TRINO_DEFAULT`), user `airflow_service`, chỉ đọc `iceberg`, không thấy `oracle`.
+- Chứng chỉ để kiểm TLS: file ở đường dẫn `TRINO_CA_CERT`.
+- Thư viện `trino` đã có sẵn trong image Airflow.
+- Điều kiện: `.env` có `TRINO_AIRFLOW_PASSWORD` khớp mật khẩu `airflow_service` trong `password.db`.
+- Mẫu code đang chạy thật: biến `TRINO_TRONG_CONTAINER` trong `infrastructure/scripts/platform_check.py` (mục 5 và 6 của script dùng lối này).
 
-Điều kiện: `.env` có `TRINO_AIRFLOW_PASSWORD` khớp mật khẩu `airflow_service` trong `password.db`. Thiếu biến này thì proxy dừng kèm thông báo lỗi, còn các service khác vẫn chạy.
-
-Kiểm tra:
-
-```bash
-docker compose ps trino-proxy
-docker compose logs --tail 20 trino-proxy
-```
-
-Khi DataOps chuyển `daily_report` sang Connection `trino_default` (HTTPS), gỡ proxy như sau:
-1. Xoá service `trino-proxy` và biến `TRINO_HTTP_URL` trong Compose.
-2. Chạy `docker compose up -d --remove-orphans`.
+**Ngày 07/12/2026: đã gỡ `trino-proxy`.** Proxy là cầu nối HTTP không mật khẩu, chỉ phục vụ DAG `daily_report` của DataOps.
+- Lý do gỡ: đề bài không yêu cầu báo cáo email tự động; Superset Alerts & Reports đã gửi báo cáo; bớt một đường HTTP không mật khẩu và bớt một nơi giữ mật khẩu `airflow_service`.
+- `daily_report` vẫn nằm trong repo và **đang tắt**. Nếu bật lên khi chưa chuyển sang HTTPS thì DAG sẽ lỗi. DataOps có thể bỏ DAG này hoặc chuyển sang lối HTTPS ở trên.
+- Rollback: `git revert` commit gỡ proxy, rồi `docker compose up -d`.
 
 ## 5. Sao lưu & khôi phục
 
@@ -178,7 +173,7 @@ Kết quả đúng: có đủ các namespace `bronze`, `silver`, `quarantine`, `
 
 ```bash
 # 1. Dừng mọi thứ ghi vào catalog (kiểm tra không có DAG đang chạy, xem mục 3)
-docker compose stop airflow-scheduler airflow-webserver trino trino-proxy iceberg-rest superset superset-worker superset-beat
+docker compose stop airflow-scheduler airflow-webserver trino iceberg-rest superset superset-worker superset-beat
 # 2. Nạp lại DB catalog từ bản sao lưu
 TS=<thư mục trong backups/postgres>
 DB=<DB catalog>

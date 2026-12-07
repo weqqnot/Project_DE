@@ -68,12 +68,10 @@ x-airflow-common: &airflow-common
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
-    # Platform cap san cho DAG can doc Trino (vd daily_report_dag cua DataOps): HTTPS 8443 + mat khau,
-    # tai khoan airflow_service chi doc iceberg (etc/rules.json). Dung: BaseHook.get_connection("trino_default") + CA TRINO_CA_CERT
+    # Loi chuan de DAG/script doc Trino: HTTPS 8443 + mat khau, tai khoan airflow_service chi doc iceberg (etc/rules.json).
+    # Dung: BaseHook.get_connection("trino_default") + CA TRINO_CA_CERT. Mau code: infrastructure/scripts/platform_check.py
     AIRFLOW_CONN_TRINO_DEFAULT: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "airflow_service", "password": "${TRINO_AIRFLOW_PASSWORD:-}"}'
     TRINO_CA_CERT: /opt/airflow/trino-ca/ca.crt
-    # DAG daily_report (DataOps) doc bien nay, goi Trino bang HTTP khong mat khau -> di qua trino-proxy
-    TRINO_HTTP_URL: http://trino-proxy:8080
     # Scheduler mo /health o cong 8974 (chi trong container) cho healthcheck
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
   volumes:
@@ -369,36 +367,6 @@ services:
     networks:
       - lakehouse_net
       - bi_net # cua duy nhat de Superset doc du lieu (HTTPS 8443 + superset_service)
-
-  # Proxy noi bo cho client goi Trino bang HTTP khong mat khau (DAG daily_report cua DataOps, qua TRINO_HTTP_URL).
-  # Chuyen tiep /v1/statement sang HTTPS 8443 bang airflow_service (chi doc iceberg). Chi o lakehouse_net, khong publish:
-  # Superset (bi_net) khong goi duoc. Rollback: xoa service nay + bien TRINO_HTTP_URL trong x-airflow-common.
-  trino-proxy:
-    image: nginx:1.28.3-alpine
-    container_name: trino-proxy
-    user: "101:101"
-    mem_limit: 64m
-    logging: *default-logging
-    restart: unless-stopped
-    environment:
-      # Trong thi proxy dung lai voi loi ro rang, cac service khac van chay
-      TRINO_AIRFLOW_PASSWORD: ${TRINO_AIRFLOW_PASSWORD:-}
-    entrypoint: [ "/bin/sh", "/trino-proxy-entrypoint.sh" ]
-    volumes:
-      - ./infrastructure/trino-proxy/entrypoint.sh:/trino-proxy-entrypoint.sh:ro
-      - ./infrastructure/trino-proxy/nginx.conf.template:/etc/nginx/trino-proxy.conf.template:ro
-      - ./infrastructure/trino/.auth/public/ca.crt:/etc/trino-ca/ca.crt:ro
-    depends_on:
-      trino:
-        condition: service_healthy
-    healthcheck:
-      test: [ "CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz" ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    networks:
-      - lakehouse_net
 
   # Apache Airflow — init (migrate DB + tạo pool + tạo admin), webserver, scheduler
   airflow-init:

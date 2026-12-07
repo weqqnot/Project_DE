@@ -42,20 +42,26 @@ def ghi(ten, dat, ghi_chu):
 
 
 # Đoạn Python nhỏ chạy BÊN TRONG container airflow-scheduler để gọi Trino
-# qua trino-proxy (giống cách DAG daily_report của DataOps đang gọi).
+# bằng lối chuẩn: HTTPS 8443 + mật khẩu tài khoản airflow_service (chỉ đọc).
+# Tài khoản lấy từ Airflow Connection trino_default (biến AIRFLOW_CONN_TRINO_DEFAULT),
+# chứng chỉ lấy từ TRINO_CA_CERT. Không in mật khẩu ra màn hình.
+# DAG nào cần đọc Trino có thể chép cách gọi này.
 TRINO_TRONG_CONTAINER = r'''
-import json, os, sys, urllib.request
-url = os.environ["TRINO_HTTP_URL"] + "/v1/statement"
-req = urllib.request.Request(url, data=sys.argv[1].encode(), headers={"X-Trino-User": "platform_check"})
-trang = json.loads(urllib.request.urlopen(req, timeout=60).read())
-dong = []
-while True:
-    dong += trang.get("data", [])
-    if "error" in trang:
-        print("LOI:" + trang["error"]["message"]); break
-    if not trang.get("nextUri"):
-        print(json.dumps(dong)); break
-    trang = json.loads(urllib.request.urlopen(trang["nextUri"], timeout=60).read())
+import json, os, sys
+import trino
+ket_noi = json.loads(os.environ["AIRFLOW_CONN_TRINO_DEFAULT"])
+conn = trino.dbapi.connect(
+    host=ket_noi["host"], port=ket_noi["port"], user=ket_noi["login"],
+    http_scheme="https",
+    auth=trino.auth.BasicAuthentication(ket_noi["login"], ket_noi["password"]),
+    verify=os.environ["TRINO_CA_CERT"],
+)
+try:
+    cur = conn.cursor()
+    cur.execute(sys.argv[1])
+    print(json.dumps(cur.fetchall(), default=str))
+except Exception as loi:
+    print("LOI:" + str(loi)[:300])
 '''
 
 

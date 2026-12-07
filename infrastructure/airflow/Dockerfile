@@ -29,7 +29,7 @@ RUN mkdir -p /opt/spark-jars && cd /opt/spark-jars \
 USER airflow
 
 # Ghim apache-airflow de pip khong tu nang major version khi resolve provider.
-# trino: client cho daily_report_dag (HTTPS + mat khau).
+# trino: client cho DAG/script doc Trino (HTTPS + mat khau, Connection trino_default).
 RUN pip install --no-cache-dir \
     "apache-airflow==2.9.3" \
     "apache-airflow-providers-apache-spark==5.2.1" \

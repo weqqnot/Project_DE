@@ -25,7 +25,7 @@
 | 8 | `superset*` | `lakehouse-superset:3.1.0` ← `apache/superset:3.1.0` | Pin driver Trino | Apache-2.0 |
 | 9 | `redis` | `valkey/valkey:8.1.9-alpine` | **Thay** `redis:7-alpine`; bật mật khẩu | BSD-3-Clause |
 | 10 | `mailpit` | `axllent/mailpit:v1.34.1` | Pin từ `latest` | MIT |
-| 12 | `trino-proxy` | `nginx:1.28.3-alpine` | **Thêm** (proxy HTTP → HTTPS cho `daily_report`) | BSD-2-Clause |
+| 12 | ~~`trino-proxy`~~ | ~~`nginx:1.28.3-alpine`~~ | **Đã gỡ ngày 07/12** (xem mục 3.12) | — |
 | 11 | (chạy 1 lần) | `httpd:2.4.71` | Pin từ `2.4` (chỉ dùng `htpasswd`) | Apache-2.0 |
 
 ### 2.1. Ma trận tương thích (đã chạy cùng nhau)
@@ -227,7 +227,9 @@
 
 ### 3.12. Proxy Trino nội bộ — `nginx:1.28.3-alpine`
 
-- **Vì sao chọn:** DAG `daily_report` (DataOps) gọi Trino bằng HTTP không mật khẩu qua biến `TRINO_HTTP_URL`, trong khi Trino bắt mật khẩu qua HTTPS. Proxy bắc cầu giữa hai bên mà không phải sửa DAG và không phải hạ bảo mật Trino. nginx là Docker Official Image; dòng 1.28 là bản stable; Alpine nhỏ (~50 MB).
+> **Đã gỡ ngày 07/12/2026.** Đề bài không yêu cầu báo cáo email tự động, Superset Alerts & Reports đã làm việc này, và proxy là một đường HTTP không mật khẩu. DAG nào cần đọc Trino dùng Connection `trino_default` (HTTPS), xem `van-hanh-platform.md` mục 4. Phần dưới giữ lại để tham khảo.
+
+- **Vì sao chọn (lúc đó):** DAG `daily_report` (DataOps) gọi Trino bằng HTTP không mật khẩu qua biến `TRINO_HTTP_URL`, trong khi Trino bắt mật khẩu qua HTTPS. Proxy bắc cầu giữa hai bên mà không phải sửa DAG và không phải hạ bảo mật Trino. nginx là Docker Official Image; dòng 1.28 là bản stable; Alpine nhỏ (~50 MB).
 - **Vì sao không chọn khác:**
   - Bật `allow-insecure-over-http` của Trino: mọi container cùng mạng (cả Superset qua `bi_net`) tự xưng được bất kỳ user nào.
   - Trino Gateway: nặng, cần DB riêng.
@@ -259,7 +261,6 @@
 | superset | 8088 | 127.0.0.1:8088 | | ✅ |
 | redis (Valkey) | 6379 | — | | ✅ |
 | mailpit | 1025, 8025 | 127.0.0.1:1025, 8025 | ✅ | ✅ |
-| trino-proxy | 8080 (HTTP → Trino HTTPS) | — | ✅ | |
 
 ## 5. Phân quyền theo lớp
 
