@@ -399,7 +399,9 @@ def kiem_oracle():
     # Đăng nhập bằng user ứng dụng (biến APP_USER có sẵn trong container). Lệnh connect đi qua stdin
     # của sqlplus (printf là lệnh có sẵn của shell) -> mật khẩu không hiện trên danh sách tiến trình.
     # Bắt được ca "Oracle healthy nhưng khởi tạo hỏng, chưa có user ứng dụng".
-    lenh = ("printf 'connect %s/%s@//localhost/XEPDB1\n"
+    # Mật khẩu đặt trong ngoặc kép: mật khẩu có "@" (hợp lệ với Oracle) làm sqlplus tách sai chuỗi connect
+    # -> ORA-12154 dù user vẫn đăng nhập được (gặp trên stack chính 08/12).
+    lenh = ("printf 'connect %s/\"%s\"@//localhost/XEPDB1\n"
             "select %s||count(*) from user_tables where table_name in (%s);\nexit\n'"
             " \"$APP_USER\" \"$APP_USER_PASSWORD\" \"'SO_BANG='\" \"'CUSTOMERS','STORES','PRODUCTS','SALES'\""
             " | sqlplus -s -L /nolog")
