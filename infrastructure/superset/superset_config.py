@@ -17,9 +17,16 @@ FEATURE_FLAGS = {
     "ALERTS_ATTACH_REPORTS": True,
 }
 
+# Broker Celery (service "redis", image Valkey) bat buoc mat khau REDIS_PASSWORD tu .env (docker-compose.yml).
+# quote(): mat khau co ky tu dac biet van ghep URL dung. Thieu bien -> ket noi khong mat khau nhu truoc.
+from urllib.parse import quote
+
+_REDIS_AUTH = f":{quote(os.environ['REDIS_PASSWORD'], safe='')}@" if os.environ.get("REDIS_PASSWORD") else ""
+
+
 class ReportsCeleryConfig(CeleryConfig):
-    broker_url = "redis://redis:6379/0"
-    result_backend = "redis://redis:6379/1"
+    broker_url = f"redis://{_REDIS_AUTH}redis:6379/0"
+    result_backend = f"redis://{_REDIS_AUTH}redis:6379/1"
 
 
 CELERY_CONFIG = ReportsCeleryConfig

@@ -37,6 +37,11 @@ EOF
     mv -T "$staged_tls" files/tls
 fi
 
+# Publish only the public CA certificate for clients in other containers (Airflow mounts .auth/public).
+mkdir -p public
+cp files/tls/ca.crt public/ca.crt
+chmod 644 public/ca.crt
+
 # Create the file if needed and preserve any existing password hashes.
 password_file=files/password.db
 touch "$password_file"

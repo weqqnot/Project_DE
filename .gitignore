@@ -9,6 +9,9 @@ infrastructure/airflow/logs/*
 
 data/*
 
+# Ban sao luu Postgres (chua du lieu + hash mat khau), sinh boi service pg-backup
+backups/
+
 # Python cache
 __pycache__/
 *.pyc
@@ -21,4 +24,8 @@ Thumbs.db
 
 db_design_oracle.ipynb
 .claude
-docs/
+
+
+tests/dataops_task2/sql/
+
+src/monitoring/

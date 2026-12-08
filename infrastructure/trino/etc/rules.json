@@ -1,0 +1,26 @@
+{
+  "catalogs": [
+    {
+      "user": "superset_service|airflow_service",
+      "catalog": "iceberg",
+      "allow": "read-only"
+    },
+    {
+      "user": "superset_service|airflow_service",
+      "catalog": "oracle",
+      "allow": "none"
+    },
+    {
+      "catalog": "oracle",
+      "allow": "read-only"
+    },
+    {
+      "catalog": "iceberg",
+      "allow": "all"
+    },
+    {
+      "catalog": "system",
+      "allow": "read-only"
+    }
+  ]
+}
