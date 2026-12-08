@@ -87,8 +87,10 @@ x-airflow-common: &airflow-common
     - airflow_ivy:/opt/airflow/.ivy2
     # 1. Thư mục DAG chính
     - ./infrastructure/airflow/dags:/opt/airflow/dags
-    # 2. Thư mục DAG test: mount vào thư mục con /opt/airflow/dags/dataops_task1
-    - ./tests/dataops_task1/dags:/opt/airflow/dags/dataops_task1
+    # (Đã gỡ 08/12/2026) mount ./tests/dataops_task1/dags -> /opt/airflow/dags/dataops_task1:
+    # DataOps đã xoá các DAG test trong thư mục đó; 2 file helper còn lại không có DAG, không ai import,
+    # nên Airflow chỉ in "No viable dags retrieved from .../task1_common.py" mỗi lượt quét DAG.
+    # Rollback: thêm lại dòng mount trên.
     - ./infrastructure/airflow/logs:/opt/airflow/logs
     - ./tests/dataops_task1/logs:/opt/airflow/logs/dataops_task1
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
