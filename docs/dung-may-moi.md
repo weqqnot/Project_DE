@@ -258,7 +258,7 @@ Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi ch�
 
 ## Bước 7. Kiểm tra hạ tầng bằng một lệnh
 
-**Để làm gì:** một script tự kiểm tra 10 điểm quan trọng: MinIO, catalog, Spark, Trino, phân quyền, sao lưu, chứng chỉ, RAM và log.
+**Để làm gì:** một script chỉ đọc, tự kiểm tra 13 điểm quan trọng: service, MinIO, catalog, Spark, Trino, phân quyền, Superset, sao lưu, chứng chỉ, RAM, log và Oracle nguồn.
 
 **Làm:**
 
@@ -266,10 +266,11 @@ Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi ch�
 python infrastructure/scripts/platform_check.py
 ```
 
-**Đúng khi thấy:** mỗi dòng bắt đầu bằng `[PASS]`, trừ mục sau là **bình thường trên máy mới**:
-- **Mục 5** (`Trino doc Iceberg`) báo `FAIL`, vì chưa có bảng `gold.fact_sales`. Bảng này chỉ xuất hiện sau khi chạy pipeline ở bước 10.
+**Đúng khi thấy:** mỗi dòng bắt đầu bằng `[PASS]`, trừ các mục sau là **bình thường trên máy mới**:
+- **Mục 3, 5, 8** báo `FAIL`, vì chưa có namespace và bảng Gold. Các bảng này chỉ xuất hiện sau khi chạy pipeline ở bước 10.
+- **Mục 13** (`Oracle nguon`) báo `FAIL ... thieu bang nguon`, vì Oracle trên máy mới còn trống: dữ liệu Oracle thật chỉ nằm trên máy DE (xem lưu ý ở bước 9). Sau bước 9.1 mục này PASS.
 
-Sau bước 10, chạy lại lệnh này: phải đạt **12/12 PASS**.
+Sau bước 10, chạy lại lệnh này: phải đạt **13/13 PASS**.
 
 Sau khi hạ tầng khỏe mạnh, có thể làm theo [hướng dẫn dựng Ops Dashboard](ops-dashboard-quickstart.md) để tạo datasets/charts trên Superset và ghi snapshot Docker metrics vào PostgreSQL local.
 
@@ -326,7 +327,11 @@ SELECT current_user
 
 Máy mới chưa có dữ liệu nào, nên bước này tạo **1 dòng mẫu ở mỗi nguồn** cho 4 bảng: khách hàng, cửa hàng, sản phẩm, đơn hàng. Dữ liệu mẫu là dữ liệu giả.
 
-> Nếu nhóm đã bàn giao cho em bộ dữ liệu thật, nạp bộ đó thay cho bước này rồi sang bước 10.
+> **Dữ liệu thật (nhóm chốt ngày 08/12/2026, phương án C):** bộ dữ liệu Oracle thật chỉ nằm trên máy của DE, không có trong repo, và `.gitignore` cũng bỏ qua CSV trong `data/`. Máy khác **không dựng lại được** đúng số liệu của báo cáo: demo dữ liệu thật chạy trên máy DE. Máy khác dùng một trong hai cách:
+> - 1 dòng mẫu mỗi nguồn như bước này (kiểm hạ tầng chạy thông).
+> - Bộ dữ liệu thử có sẵn kết quả kỳ vọng và các dòng lỗi DQ cố ý, chạy trên stack thử riêng: `infrastructure/scripts/stack_thu.ps1 chuan-bi` rồi `bat`; đối soát bằng `infrastructure/scripts/doi_soat_du_lieu_thu.py`.
+>
+> Oracle không nằm trong sao lưu tự động (`pg-backup` chỉ sao lưu Postgres). Cách DE tự sao lưu: `docs/platform/van-hanh-platform.md` mục 5.
 
 ### 9.1. Tạo 4 bảng Oracle mẫu
 

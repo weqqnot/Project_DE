@@ -64,7 +64,8 @@ ORA-17 | oracle-alert | ^Unable to obtain current patch information due to error
 ORA-18 | oracle-alert | ^ORA-06512: at "SYS\.DBMS_QOPATCH", line \d+$ | chap-nhan | sau:^Unable to obtain current patch information due to error: 20013
 
 # --- Oracle: VM WSL bi Windows tam dung vai giay (ap luc RAM may chu), khong phai cau hinh trong repo ---
-ORA-19 | oracle-db,oracle-alert | ^Warning: VKTM detected a forward time drift\. | chap-nhan
+# "time stall" la cung hien tuong: trace VKTM 08/12 ghi "Time stalled" roi "Time jumped forward by 1708856 usec" (VM khung ~1,7 s khi Spark chay).
+ORA-19 | oracle-db,oracle-alert | ^Warning: VKTM detected a (forward time drift|time stall)\. | chap-nhan
 
 # --- Superset ---
 SS-01 | superset | SupersetErrorsException ¦ Traceback \(most recent call last\):.* ¦ superset\.exceptions\.SupersetErrorsException: \[SupersetError\(message='trino error: Access Denied: Cannot access catalog oracle' | chap-nhan

@@ -71,16 +71,31 @@ Danh sách đầy đủ: `canh-bao-duoc-chap-nhan.md`. Có hai mục cần nêu 
   - Không phải do thiếu tài nguyên trong container: trong WSL gần như không swap, và RAM container chỉ 7,7–8,1/12 GiB.
   - Lúc đó máy chỉ còn khoảng 2,8 GB RAM trống, Chrome dùng 3,5 GB.
   - Cấu hình repo không sửa được. Khi chạy pipeline nên đóng bớt ứng dụng. Trên stack dựng mới lần 2 không gặp lại.
+  - **Ngày 08/12, 15:32 UTC, gặp dạng "VKTM detected a time stall"** khi kiểm bản DataOps. Trace `XE_vktm_*.trc` ghi đồng hồ đứng 1 s, rồi `Time jumped forward by 1708856 usec`. Cùng hiện tượng VM khựng, nên quy tắc ORA-19 được mở rộng cho cả dạng này.
 - **SS-02 (Superset `LocalProxy is not mapped`)**: lỗi của Superset 3.1 khi có request chưa đăng nhập. Đã tái hiện bằng `curl`. Không sửa, vì sửa sẽ làm mất bản ghi audit của các lượt truy cập ẩn danh.
 
 ## 6. Việc còn mở (không thuộc Data Platform)
 
 | Nhóm | Việc | Ảnh hưởng tới nghiệm thu | Tài liệu |
 |---|---|---|---|
-| DataOps | `gold_dag.py` không build `gold.dim_customers` | #5, #7, #11 KHÔNG ĐẠT trên dữ liệu thử | `ban-giao/dataops-2026-12-08.md` mục 1 |
-| DataOps | Cảnh báo `IngestOperator.execute cannot be called outside TaskInstance!` ở mọi task bronze | #8 KHÔNG ĐẠT | như trên, mục 2 (có hướng sửa đã kiểm) |
+| DataOps | `gold_dag.py` không build `gold.dim_customers`. Bản sửa `9ce0ce8` xếp `dim_customers` **trước** `fact_sales`: stack dựng mới fail, đối soát còn 35/42 | #5, #7, #11 KHÔNG ĐẠT trên dữ liệu thử | `ban-giao/dataops-2026-12-09.md` mục 2 |
+| DataOps | `9ce0ce8`: `customers_pipeline` gọi `gold_task("customers")` không tồn tại, nên `sales_pipeline` không bao giờ được Dataset kích hoạt | Chưa vào nhánh; sẽ chặn pipeline từng bảng | `ban-giao/dataops-2026-12-09.md` mục 1 |
+| DataOps | Cảnh báo `IngestOperator.execute cannot be called outside TaskInstance!` ở mọi task bronze; `9ce0ce8` chưa sửa (kiểm 08/12: 28 lần) | #8 KHÔNG ĐẠT | `ban-giao/dataops-2026-12-09.md` mục 3 (có hướng sửa đã kiểm) |
+| DataOps | `monitoring/superset_setup.py` dùng tài khoản chủ DB Airflow cho Superset; `collect_docker.py` sai tên project | Không (rủi ro bảo mật) | `ban-giao/dataops-2026-12-09.md` mục 6, 7 |
 | DataOps | (ưu tiên thấp) silver/gold vẫn khởi động job Spark khi không có dữ liệu mới; không ghi dữ liệu thừa | Không | như trên, mục 3 |
 | DE | `sales.depends_on: []`, các file test bị xoá khi merge | Không | `ban-giao/de-2026-12-08.md` |
+
+**Ghi nhận merge `f161199`** (08/12): merge `origin/testpipeline` nhận `monitoring/` nhưng **giữ DAG cũ**. Vì vậy các thay đổi DAG của DataOps (`9ce0ce8`) chưa có trong nhánh. Platform đã chạy thật bản `9ce0ce8` trên stack thử; kết quả ở bàn giao bản 2.
+
+### Dữ liệu nguồn: phương án C (nhóm chốt 08/12/2026)
+
+- Dữ liệu Oracle thật **chỉ nằm trên máy DE**. CSV trong `data/` bị gitignore. Demo với số liệu thật chạy trên máy DE.
+- Máy khác dựng mới sẽ có Oracle trống. Khi đó `platform_check` mục 13 FAIL là đúng kỳ vọng. Để chạy pipeline, dùng stack thử với bộ dữ liệu thử (`sinh_du_lieu_thu.py`, `doi_soat_du_lieu_thu.py`). Xem `docs/dung-may-moi.md` bước 7 và 9.
+- **Rủi ro chỉ có một máy:** Oracle **không** nằm trong `pg-backup`. Nếu máy DE hỏng hoặc mất volume, dữ liệu nguồn mất.
+  - Platform đã viết runbook sao lưu bằng Data Pump (`expdp` schema `LAKEHOUSE`) trong `docs/platform/van-hanh-platform.md` §5.
+  - Runbook đã diễn tập trên stack thử 08/12: 4 bảng, 3.425 dòng; xuất mất 91 s; nhập vào schema tạm khớp số dòng.
+  - **DE tự chạy runbook trên máy mình** trước buổi demo.
+- File dump chứa dữ liệu cá nhân. Nó nằm trong `backups/` (đã gitignore) và không được chia sẻ ra ngoài.
 
 Sau khi DataOps sửa, cách kiểm lại:
 1. Chạy `stack_thu.ps1 chuan-bi` rồi `bat`, sau đó trigger `full_pipeline_DAG`.
