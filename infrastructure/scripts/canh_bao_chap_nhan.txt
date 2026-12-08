@@ -62,6 +62,9 @@ ORA-16 | oracle-alert | ^Warning: Shared server clients will not be able to conn
 ORA-17 | oracle-alert | ^Unable to obtain current patch information due to error: 20013 | chap-nhan
 ORA-18 | oracle-alert | ^ORA-06512: at "SYS\.DBMS_QOPATCH", line \d+$ | chap-nhan | sau:^Unable to obtain current patch information due to error: 20013
 
+# --- Oracle: VM WSL bi Windows tam dung vai giay (ap luc RAM may chu), khong phai cau hinh trong repo ---
+ORA-19 | oracle-db,oracle-alert | ^Warning: VKTM detected a forward time drift\. | chap-nhan
+
 # --- Superset ---
 SS-01 | superset | SupersetErrorsException ¦ Traceback \(most recent call last\):.* ¦ superset\.exceptions\.SupersetErrorsException: \[SupersetError\(message='trino error: Access Denied: Cannot access catalog oracle' | chap-nhan
 

@@ -59,6 +59,13 @@ x-airflow-common: &airflow-common
     AIRFLOW_ALERT_EMAIL_TO: ${AIRFLOW_ALERT_EMAIL_TO:-alerts@example.com}
     AIRFLOW__EMAIL__EMAIL_BACKEND: "airflow.utils.email.send_email_smtp"
     AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
+    # Connection smtp_default cho truong hop mac dinh (Mailpit). Airflow 2.9 khi khong tim thay connection se doc
+    # [smtp] smtp_user/smtp_password va in "section/key [smtp/smtp_user] not found" + RemovedInAirflow3Warning
+    # "Fetching SMTP credentials from configuration variables will be deprecated" (Airflow 3 bo han cach nay).
+    # Login/password nay KHONG phai bi mat: Mailpit chay smtp-auth-accept-any (nhan moi tai khoan, ke ca khong co).
+    # Gui qua SMTP that (Gmail...): dat AIRFLOW_ALERT_SMTP_CONN_ID sang connection rieng nhu .env.example; dong nay
+    # khi do khong duoc dung. Rollback: xoa dong nay va 2 bien MP_SMTP_AUTH_* cua mailpit.
+    AIRFLOW_CONN_SMTP_DEFAULT: "smtp://airflow:mailpit-nhan-moi-tai-khoan@mailpit:1025"
     AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
     AIRFLOW__SMTP__SMTP_PORT: "${AIRFLOW_ALERT_SMTP_PORT:-1025}"
     AIRFLOW__SMTP__SMTP_SSL: "${AIRFLOW_ALERT_SMTP_SSL:-False}"
@@ -629,6 +636,11 @@ services:
       # canh bao "listening ... without --ui-auth-file or --allowed-hosts". Host la -> 403.
       # SMTP 1025 (Airflow, Superset gui mail) khong bi anh huong. Rollback: xoa khoi environment nay.
       MP_ALLOWED_HOSTS: localhost:8025
+      # Nhan lenh AUTH voi moi tai khoan (ke ca khong xac thuc, Superset van gui nhu cu) de Airflow dung connection
+      # smtp_default thay vi [smtp] da loi thoi. Muc bao mat khong doi: truoc day SMTP cung khong xac thuc,
+      # cong 1025 chi bind 127.0.0.1 va mang noi bo. ALLOW_INSECURE: cho AUTH PLAIN khi khong co TLS (mang noi bo).
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
     networks:
       - lakehouse_net # Airflow gui mail
       - bi_net        # Superset Alerts & Reports gui mail
