@@ -271,6 +271,8 @@ python infrastructure/scripts/platform_check.py
 
 Sau bước 10, chạy lại lệnh này: phải đạt **12/12 PASS**.
 
+Sau khi hạ tầng khỏe mạnh, có thể làm theo [hướng dẫn dựng Ops Dashboard](ops-dashboard-quickstart.md) để tạo datasets/charts trên Superset và ghi snapshot Docker metrics vào PostgreSQL local.
+
 **Nếu lỗi:** mục nào FAIL thì đọc phần ghi chú cuối dòng của mục đó, rồi tra `docs/platform/runbook-ha-tang.md`.
 
 ---

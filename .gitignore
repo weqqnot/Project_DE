@@ -32,3 +32,5 @@ db_design_oracle.ipynb
 tests/dataops_task2/sql/
 
 src/monitoring/
+
+dashboard.md

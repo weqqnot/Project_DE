@@ -73,6 +73,8 @@ Dùng `docker compose stop` khi cần dừng và giữ dữ liệu. `docker comp
 
 Port được khai báo trong `docker-compose.yml` (mục `ports`). Tài khoản Trino và cách nhập chứng chỉ lab được mô tả trong [hướng dẫn xác thực Trino](docs/xac-thuc-trino.md). Tài khoản các service khác xem trong `.env` (các biến `*_ADMIN_USER` / `*_ADMIN_PASSWORD`, `*_ROOT_USER` / `*_ROOT_PASSWORD`).
 
+Để tạo dashboard vận hành trong Superset và thu thập Docker metrics trên máy local, làm theo [hướng dẫn dựng Ops Dashboard](docs/ops-dashboard-quickstart.md).
+
 ## 5. Cấu trúc thư mục
 
 ```

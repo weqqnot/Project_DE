@@ -104,11 +104,9 @@ x-airflow-common: &airflow-common
     # nên Airflow chỉ in "No viable dags retrieved from .../task1_common.py" mỗi lượt quét DAG.
     # Rollback: thêm lại dòng mount trên.
     - ./infrastructure/airflow/logs:/opt/airflow/logs
-    - ./tests/dataops_task1/logs:/opt/airflow/logs/dataops_task1
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
     - ./tests/jobs:/opt/airflow/jobs
-    - ./tests/dataops_task1:/opt/airflow/dataops_task1
     - ./tests/gold:/opt/airflow/gold
     - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
