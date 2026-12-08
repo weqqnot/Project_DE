@@ -27,6 +27,7 @@ SPARK-02 | spark-master | WARN Master: Got status update for unknown executor (a
 
 # --- Iceberg REST ---
 ICE-01 | iceberg-rest | Error processing REST request ¦ org\.apache\.iceberg\.exceptions\.RESTException: Unhandled error: ErrorResponse\(code=404, type=NoSuchViewException | chap-nhan
+ICE-02 | iceberg-rest | Error processing REST request ¦ org\.apache\.iceberg\.exceptions\.RESTException: Unhandled error: ErrorResponse\(code=404, type=(NoSuchNamespaceException|NoSuchTableException) | chap-nhan
 
 # --- Postgres ---
 PG-01 | postgres | WARNING:\s+no usable system locales were found | chap-nhan
