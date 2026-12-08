@@ -68,6 +68,15 @@ x-airflow-common: &airflow-common
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
+    # Mac dinh cu 6000 giay webserver giet worker cu va tao worker moi; gunicorn ghi
+    # "[ERROR] Worker (pid:..) was sent SIGTERM!" moi lan. DAG da serialize vao DB nen webserver
+    # khong can nap lai code -> tat co che nay (0 = tat, theo config.yml cua Airflow 2.9.3).
+    # Rollback: xoa dong nay (ve mac dinh 1).
+    AIRFLOW__WEBSERVER__WORKER_REFRESH_BATCH_SIZE: "0"
+    # Chay moi task trong tien trinh Python moi thay vi fork(): Python 3.12 canh bao
+    # "DeprecationWarning: ... multi-threaded, use of fork() may lead to deadlocks" o MOI task.
+    # Doi lai: moi task khoi dong cham hon ~1-2 giay. Rollback: xoa dong nay.
+    AIRFLOW__CORE__EXECUTE_TASKS_NEW_PYTHON_INTERPRETER: "True"
     # Loi chuan de DAG/script doc Trino: HTTPS 8443 + mat khau, tai khoan airflow_service chi doc iceberg (etc/rules.json).
     # Dung: BaseHook.get_connection("trino_default") + CA TRINO_CA_CERT. Mau code: infrastructure/scripts/platform_check.py
     AIRFLOW_CONN_TRINO_DEFAULT: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "airflow_service", "password": "${TRINO_AIRFLOW_PASSWORD:-}"}'
@@ -413,7 +422,10 @@ services:
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    command: webserver
+    # `docker compose stop` giu nguyen file pid cu trong container; lan `start` sau, gunicorn thay pid do
+    # (da bi tien trinh khac dung lai) -> "Already running on PID .." roi treo 120 giay va tu khoi dong lai.
+    # Xoa file pid truoc khi chay (chi 1 webserver trong container nay). Rollback: `command: webserver`.
+    command: [ "bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow webserver" ]
     ports:
       - "127.0.0.1:8083:8080"
     healthcheck:
@@ -488,13 +500,18 @@ services:
       - |
         set -e
         superset db upgrade
-        # create-admin tự bỏ qua nếu user đã có (in "already exist")
-        superset fab create-admin \
-          --username "$$SUPERSET_ADMIN_USER" \
-          --password "$$SUPERSET_ADMIN_PASSWORD" \
-          --firstname "Admin" \
-          --lastname "Admin" \
-          --email "admin@example.com" || true
+        # Chi tao admin khi chua co (giong airflow-init): create-admin goi lai se in
+        # "Error! User already exists" moi lan `up`. Rollback: goi create-admin kem `|| true` nhu cu.
+        if superset fab list-users 2>/dev/null | grep -qF "username:$$SUPERSET_ADMIN_USER "; then
+          echo "Admin $$SUPERSET_ADMIN_USER da ton tai, bo qua"
+        else
+          superset fab create-admin \
+            --username "$$SUPERSET_ADMIN_USER" \
+            --password "$$SUPERSET_ADMIN_PASSWORD" \
+            --firstname "Admin" \
+            --lastname "Admin" \
+            --email "admin@example.com"
+        fi
         superset init
 
   superset:
@@ -584,6 +601,11 @@ services:
     mem_limit: 128m
     logging: *default-logging
     restart: unless-stopped
+    environment:
+      # Chi nhan Host header localhost (cong web 8025 chi bind 127.0.0.1): chan DNS rebinding va bo
+      # canh bao "listening ... without --ui-auth-file or --allowed-hosts". Host la -> 403.
+      # SMTP 1025 (Airflow, Superset gui mail) khong bi anh huong. Rollback: xoa khoi environment nay.
+      MP_ALLOWED_HOSTS: localhost:8025
     networks:
       - lakehouse_net # Airflow gui mail
       - bi_net        # Superset Alerts & Reports gui mail

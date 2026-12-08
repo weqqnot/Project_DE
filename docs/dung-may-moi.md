@@ -17,7 +17,7 @@
 
 | Thứ cần | Tối thiểu |
 |---|---|
-| RAM máy | 12 GB |
+| RAM máy | 12 GB (khuyến nghị 16 GB: máy 12 GB phải dùng swap khi chạy pipeline, log có cảnh báo swap; xem `docs/platform/van-hanh-platform.md` mục 2.2) |
 | Ổ đĩa còn trống | 40 GB |
 | Thời gian | Khoảng 1–2 giờ (lần đầu phải tải khoảng 18 GB image) |
 | Mạng Internet | Có, để tải phần mềm và image |

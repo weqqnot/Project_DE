@@ -86,7 +86,15 @@ Kết quả:
 - Không container nào bị OOM hay khởi động lại.
 - Lúc nặng nhất, máy còn 1.1 GB trống và dùng 3 GB swap.
 
-**Máy 12 GB chạy được nhưng sát ngưỡng.** Khi chạy pipeline lớn mà không cần Superset, có thể tạm dừng Superset để có thêm khoảng 0.9 GB:
+**Máy 12 GB chạy được nhưng sát ngưỡng.** Vì phải dùng swap nên log có cảnh báo thật, không phải nhiễu (đo lại 08/12/2026, WSL 8 GB):
+- `oracle-db`: `WARNING: Heavy swapping observed on system in last 5 mins` và `VKTM detected a time stall`.
+- `trino`: `RemoteNodeMemory ... has not returned in ...s` (node chậm trả lời vì bị swap).
+
+Lúc rảnh stack đã dùng khoảng 5.6 GB; khi job Spark chạy, executor 2 GB và driver 1 GB đẩy tổng lên quá 8 GB.
+Vì vậy **cấu hình khuyến nghị là máy 16 GB trở lên (WSL 12 GB)**: tiêu chí "không cảnh báo" chỉ kiểm trên cấu hình này.
+Máy 12 GB vẫn dùng được để học và demo, nhưng chấp nhận hai cảnh báo trên.
+
+Khi chạy pipeline lớn mà không cần Superset, có thể tạm dừng Superset để có thêm khoảng 0.9 GB:
 
 ```bash
 docker compose stop superset superset-worker superset-beat   # tạm dừng
