@@ -145,6 +145,9 @@ services:
     mem_limit: 2560m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Oracle bi kill giua luc shutdown immediate, lan sau phai crash recovery. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 60s
     # Cho phep oradism (setuid root, xem Dockerfile) nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo,
     # ghi redo). Thieu quyen nay alert log co "ORA-00800 ... [Set Priority Failed]" moi lan khoi dong
     # (da thu 08/12: chi SYS_NICE hoac them ulimit rtprio deu chua du, phai kem oradism thuoc root).
@@ -229,6 +232,9 @@ services:
     mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> tranh kill giua checkpoint khi dang ghi nhieu. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -264,6 +270,9 @@ services:
     mem_limit: 256m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> cho lan pg_dump dang chay xong (script co trap, khi ranh thoat ngay). Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -449,12 +458,19 @@ services:
     mem_limit: 1536m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> gunicorn chua kip dong worker. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
     # `docker compose stop` giu nguyen file pid cu trong container; lan `start` sau, gunicorn thay pid do
     # (da bi tien trinh khac dung lai) -> "Already running on PID .." roi treo 120 giay va tu khoi dong lai.
     # Xoa file pid truoc khi chay (chi 1 webserver trong container nay). Rollback: `command: webserver`.
+    # --single-child: chi tien trinh airflow webserver nhan SIGTERM roi tu dong gunicorn theo thu tu. Mac dinh dumb-init
+    # gui SIGTERM cho ca nhom -> worker gunicorn chet truoc master -> "[ERROR] Worker (pid:N) was sent SIGTERM!".
+    # Rollback: xoa dong entrypoint nay.
+    entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: [ "bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow webserver" ]
     ports:
       - "127.0.0.1:8083:8080"
@@ -471,6 +487,9 @@ services:
     mem_limit: 3g
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> LocalExecutor chua kip dong. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -556,6 +575,9 @@ services:
     mem_limit: 1536m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> gunicorn chua kip dong worker. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       superset-init:
         condition: service_completed_successfully
@@ -596,6 +618,9 @@ services:
     mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Celery warm shutdown chua xong. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       superset-init:
         condition: service_completed_successfully

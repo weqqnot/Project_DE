@@ -10,4 +10,9 @@ USER root
 # Loai ket noi Google Sheets van bi chan trong superset_config.py (DBS_AVAILABLE_DENYLIST).
 # Rollback: bo "google-auth==2.45.0" khoi dong duoi, build lai.
 RUN pip install --no-cache-dir "trino==0.340.0" "sqlalchemy-trino==0.5.0" "google-auth==2.45.0"
+# run-server.sh cua image goi gunicorn KHONG co exec -> PID 1 la bash, bo qua SIGTERM -> moi lan dung bi SIGKILL
+# (exit 137, request dang xu ly bi cat). Them exec de gunicorn la PID 1 va tat em. grep: neu image doi script thi build bao loi.
+# Rollback: xoa lenh RUN nay.
+RUN sed -i 's/^gunicorn /exec gunicorn /' /usr/bin/run-server.sh \
+ && grep -q '^exec gunicorn ' /usr/bin/run-server.sh
 USER superset
