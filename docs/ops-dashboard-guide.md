@@ -174,7 +174,7 @@ Dashboard hiện tại đọc health/resource metrics từ Docker Engine qua `mo
 
 ## 5. Bổ sung CPU/RAM/disk và trạng thái Docker
 
-Collector hiện tại lưu `collected_at`, tên/image container, trạng thái Docker, health status, CPU, RAM và writable-layer size. Dataset `mon_docker_containers` trong `monitoring/superset_setup.py` chọn snapshot mới nhất cho mỗi container từ `ops.docker_container_metrics`.
+Collector hiện tại lưu `collected_at`, tên/image container, trạng thái Docker, health status, CPU, RAM và writable-layer size. Dataset `mon_docker_containers` trong `monitoring/superset_datasets.py` chọn snapshot mới nhất cho mỗi container từ `ops.docker_container_metrics`; điểm điều phối setup nằm ở `monitoring/superset_dashboard_setup.py`.
 
 Để có snapshot mới, chạy collector trước khi refresh dashboard. `docker stats` không tự lưu lịch sử; nếu muốn chart lịch sử theo thời gian hoặc cập nhật tự động, cần triển khai thêm lịch chạy collector. `disk_size_mb` là dung lượng writable layer, không phải tổng dung lượng host hay Docker volumes. Container không khai báo healthcheck được hiển thị `UNKNOWN`.
 
