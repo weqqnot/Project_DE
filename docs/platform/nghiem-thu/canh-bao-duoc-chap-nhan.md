@@ -10,7 +10,7 @@ python infrastructure/scripts/quet_log.py --since 2026-12-08T03:00:00Z          
 python infrastructure/scripts/quet_log.py --project lakehouse_test --since 2026-12-08T03:00:00Z  # stack thử
 ```
 
-Script đọc log của mọi service cùng log task Airflow kể từ mốc thời gian đưa vào, so từng sự kiện có chữ WARN/ERROR/Exception với [`canh_bao_chap_nhan.txt`](../../../infrastructure/scripts/canh_bao_chap_nhan.txt), rồi trả mã thoát 0 khi đạt, 1 khi không đạt. File `.txt` đó là nguồn duy nhất; bảng dưới đây giải thích từng mã trong file.
+Script đọc log của mọi service, **alert log của Oracle** (`alert_XE.log` trong container; `docker logs` chỉ có phần đuôi của file này) và log task Airflow, trong khung `--since`/`--until`. Nó so từng sự kiện có chữ WARN/ERROR/Exception/Traceback/`ORA-xxxxx` với [`canh_bao_chap_nhan.txt`](../../../infrastructure/scripts/canh_bao_chap_nhan.txt), rồi trả mã thoát 0 khi đạt, 1 khi không đạt. File `.txt` đó là nguồn duy nhất; bảng dưới đây giải thích từng mã trong file.
 
 **Quy tắc:** chỉ thêm một mục khi đã tìm ra nguyên nhân gốc **và** đã thử sửa tại nguồn. Mục loại `ban-giao` (việc của nhóm khác) vẫn bị tính là KHÔNG ĐẠT cho tới khi nhóm đó sửa xong.
 
@@ -30,6 +30,23 @@ Script đọc log của mọi service cùng log task Airflow kể từ mốc th�
 | ORA-01, ORA-02 | oracle-db | `$ORACLE_PASSWORD has been specified but the database is already initialized` và `If you want to reset the password ...` | Image `gvenzl/oracle-xe` nhắc rằng biến mật khẩu chỉ có tác dụng lúc khởi tạo. Đổi mật khẩu sau đó phải dùng `ALTER USER` (xem `CLAUDE.md`, mục Gotchas). | Không có | Thông báo cố định của entrypoint image, in mỗi lần khởi động với volume đã có dữ liệu. |
 | AF-01 | airflow-init | `No user yet created, use flask fab command to do it` | `airflow db migrate` in dòng này khi bảng user còn trống. Ngay sau đó `airflow-init` tạo admin. | Không có. Chỉ xuất hiện khi dựng mới. | Dòng này do Airflow in trong lúc migrate, trước khi có thể tạo user. |
 | DQ-01 | task Airflow | `[WARNING] [silver_runner] ... dòng lỗi {'DQ-..': n}` | Cảnh báo **nghiệp vụ** của DE: báo số dòng bị đưa vào `quarantine.silver_rejects` theo từng mã DQ. | Đây là cơ chế kiểm chất lượng đang làm đúng việc. Với dữ liệu thử, số dòng phải khớp `ky_vong.json` (do `doi_soat_du_lieu_thu.py` kiểm). | Không phải lỗi hạ tầng. Với dữ liệu thật, DataOps xử lý theo bảng quarantine. |
+
+### Oracle: alert log
+
+Oracle là **hệ thống nguồn giả lập**. Lỗi trong alert log là lỗi nội bộ của bản XE chạy trong container; không lỗi nào chạm tới schema `LAKEHOUSE`. Đã xử lý tại nguồn mọi thứ sửa được (xem mục "Đã sửa tại nguồn"). Phần còn lại:
+
+| Mã | Cảnh báo | Nguyên nhân | Tác động | Vì sao không sửa tại nguồn |
+|---|---|---|---|---|
+| ORA-03, ORA-04, ORA-05, ORA-06 | `Errors in file .../XE_mzNN_NNN.trc`, `ORA-00060: deadlock detected`, đoạn "redo ... internal error" | Hai tiến trình nền MMON của Oracle tranh nhau bảng hệ thống `sys.col_usage$` lúc mở DB. Trace: `MZ03` chạy `KSXM:FLUSH COL`, `MZ04` chạy `KSXM:CLEAN_COL_USAGE`. Oracle tự phá deadlock bằng cách huỷ một câu, rồi xin dump redo để chẩn đoán. Gặp 1 lần trong 6 lần khởi động Oracle ngày 08/12 (lần dựng mới từ `bd59125`). | Chỉ mất một lần ghi thống kê sử dụng cột (dữ liệu gợi ý cho optimizer). Không chạm dữ liệu người dùng. | Lỗi nằm trong code của Oracle; bản XE không nhận bản vá. Luật chỉ khớp file trace của tiến trình `mz` (chỉ chạy việc nội bộ của SYS) đi kèm đúng `ORA-00060`. |
+| ORA-07 … ORA-10 | `ORA-27167 ... binary image is stored on remote server failed`, `ORA-27300..27303 parse_df`, `Image consistency checking encountered an error, checking disabled` | Lúc khởi động, Oracle chạy `df` để xem thư mục cài có nằm trên ổ mạng không. Định dạng `df` của overlay filesystem trong Docker làm phép phân tích hỏng, nên Oracle tắt phép kiểm này. | Không có. Oracle tự tắt một phép kiểm chẩn đoán. | Tham số `_disable_image_check` không tắt được phép kiểm này (đã thử ngày 08/12). Phải đổi filesystem của container, nằm ngoài tầm Docker Desktop. |
+| ORA-11 … ORA-16 | `ORA-00600 [OSDEP_INTERNAL]`, `ORA-27302 skgpiidcompa`, `dynamic library mismatch`, `SHARED_SERVERS is 0`, **chỉ ở lần khởi động đầu tiên của volume mới** | Script `startdb` đặt `_disable_image_check=TRUE` và tắt dispatcher, nhưng hai thay đổi này có hiệu lực từ lần khởi động **sau**. Lần đầu (khi DB vừa được tạo từ image) vẫn in ra. | Không có | Thứ tự khởi động của image: script khởi động chỉ chạy được sau khi instance đã mở. Đã kiểm: từ lần khởi động thứ hai không còn các dòng này. |
+| ORA-17, ORA-18 | `Unable to obtain current patch information due to error: 20013`, `ORA-06512 at "SYS.DBMS_QOPATCH"` | Khi mở PDB, Oracle đọc kho bản vá (OPatch inventory). Bản XE trong image không có kho này. | Không có. Chỉ là thông tin bản vá, mà XE không nhận bản vá. | Không có kho bản vá để Oracle đọc. |
+
+### Superset
+
+| Mã | Cảnh báo | Nguyên nhân | Tác động | Vì sao chấp nhận |
+|---|---|---|---|---|
+| SS-01 | `SupersetErrorsException` + traceback kết thúc bằng `trino error: Access Denied: Cannot access catalog oracle` | Có người (hoặc mục 8 của `platform_check.py`, phép thử âm) truy vấn catalog `oracle` qua SQL Lab, và Trino chặn đúng theo `rules.json`. Superset ghi mọi lỗi truy vấn kèm traceback. | Đây chính là bằng chứng phân quyền đang hoạt động. | Luật chỉ khớp đúng thông điệp chặn catalog `oracle`; mọi lỗi SQL Lab khác vẫn bị tính. |
 
 ## Loại `ban-giao`: vẫn KHÔNG ĐẠT
 
@@ -54,5 +71,7 @@ Commit sau đó:
 - Airflow `No viable dags retrieved from .../task1_common.py`, sửa bằng cách gỡ mount `tests/dataops_task1/dags`.
 - Postgres `FATAL: the database system is shutting down` khi dựng mới: healthcheck chuyển sang kiểm qua TCP, nên không còn báo healthy trong pha server tạm.
 - Airflow `duplicate key ... idx_uri_unique` và `Failed to write serialized DAG` khi dựng mới: phân tích DAG tuần tự (`PARSING_PROCESSES=1`).
+- Oracle `ORA-00800 [Set Priority Failed]` (VKTM, LGWR): image dẫn xuất `infrastructure/oracle/Dockerfile` trả `oradism` về `root:oinstall 4750`, như bộ cài chuẩn sau `root.sh`, kèm `cap_add: SYS_NICE`. Chỉ thêm `SYS_NICE` hoặc thêm `ulimit rtprio` đều chưa đủ (đã thử).
+- Oracle `ORA-00600 [OSDEP_INTERNAL]`, `dynamic library mismatch`, `SHARED_SERVERS is 0` (từ lần khởi động thứ hai trở đi): `infrastructure/oracle/startdb/01-cau-hinh-container.sql`.
 
 Thiếu RAM: Oracle `Heavy swapping`, `VKTM time stall`, và Trino `has not returned` khi đang chạy. Xử lý bằng cấu hình khuyến nghị WSL 12 GB, xem `docs/platform/van-hanh-platform.md` mục 2.2. Trên máy 12 GB (WSL 8 GB), các cảnh báo này vẫn xuất hiện và được ghi rõ ở đó, **không** đưa vào danh sách chấp nhận.
