@@ -57,5 +57,5 @@ tables:
     source: sales
     primary_key: sales_line_id
     natural_keys: [order_number, line_item]
-    depends_on: [customers, stores, products]
+    depends_on: []
     enabled: true

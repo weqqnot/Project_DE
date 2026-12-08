@@ -37,8 +37,8 @@ def _send_result_email(context, status: str) -> None:
         to=[os.environ["AIRFLOW_ALERT_EMAIL_TO"]],
         subject=f"[Airflow][{status}] {run.dag_id}",
         html_content=(
-            f"<p>Status: {status}</p>"
             f"<p>DAG: {escape(run.dag_id)}</p>"
+            f"<p>Status: {status}</p>"
             f"<p>Run ID: {escape(run.run_id)}</p>"
         ),
     )
