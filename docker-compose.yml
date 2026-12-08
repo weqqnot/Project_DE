@@ -134,6 +134,11 @@ services:
     mem_limit: 2560m
     logging: *default-logging
     restart: unless-stopped
+    # Cho phep Oracle nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo, ghi redo). Thieu quyen nay
+    # alert log co "ORA-00800: soft external error, arguments: [Set Priority Failed]" moi lan khoi dong.
+    # Chi anh huong tien trinh trong container nay. Rollback: xoa cap_add.
+    cap_add:
+      - SYS_NICE
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD}
       APP_USER: ${ORACLE_APP_USER}
@@ -142,6 +147,8 @@ services:
       - "127.0.0.1:1521:1521"
     volumes:
       - oracle_data:/opt/oracle/oradata
+      # Script chay moi lan khoi dong (tat 2 nguon loi noi bo cua Oracle XE trong container). Rollback: xem file.
+      - ./infrastructure/oracle/startdb:/container-entrypoint-startdb.d:ro
     healthcheck:
       test: [ "CMD", "healthcheck.sh" ]
       interval: 15s
