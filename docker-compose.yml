@@ -129,13 +129,18 @@ x-superset-common: &superset-common
 services:
   # Oracle Database XE
   oracle-db:
-    image: gvenzl/oracle-xe:21-slim
+    # Image dan xuat tu gvenzl/oracle-xe:21-slim: chi tra lai quyen setuid root chuan cho oradism
+    # (xem infrastructure/oracle/Dockerfile). Rollback: `image: gvenzl/oracle-xe:21-slim`, bo build/pull_policy.
+    build: ./infrastructure/oracle
+    image: lakehouse-oracle-xe:21-slim
+    pull_policy: build
     container_name: oracle-db
     mem_limit: 2560m
     logging: *default-logging
     restart: unless-stopped
-    # Cho phep Oracle nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo, ghi redo). Thieu quyen nay
-    # alert log co "ORA-00800: soft external error, arguments: [Set Priority Failed]" moi lan khoi dong.
+    # Cho phep oradism (setuid root, xem Dockerfile) nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo,
+    # ghi redo). Thieu quyen nay alert log co "ORA-00800 ... [Set Priority Failed]" moi lan khoi dong
+    # (da thu 08/12: chi SYS_NICE hoac them ulimit rtprio deu chua du, phai kem oradism thuoc root).
     # Chi anh huong tien trinh trong container nay. Rollback: xoa cap_add.
     cap_add:
       - SYS_NICE

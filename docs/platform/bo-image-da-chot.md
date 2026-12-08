@@ -56,13 +56,15 @@
 
 ### 3.1. Oracle — `gvenzl/oracle-xe:21-slim`
 
+> **Từ 08/12/2026** dự án build image dẫn xuất `lakehouse-oracle-xe:21-slim` ([`infrastructure/oracle/Dockerfile`](../../infrastructure/oracle/Dockerfile)). Image này chỉ thêm một bước: trả `oradism` về quyền chuẩn của bộ cài Oracle (`root:oinstall`, setuid `4750`), kèm `cap_add: SYS_NICE` trong compose. Mục đích là bỏ lỗi `ORA-00800 [Set Priority Failed]` của VKTM/LGWR trong alert log. Ngoài ra, script `infrastructure/oracle/startdb/01-cau-hinh-container.sql` chạy mỗi lần khởi động, bỏ các lỗi image check và cảnh báo shared server. Chi tiết: `docs/platform/nghiem-thu/canh-bao-duoc-chap-nhan.md`.
+
 - **Vì sao chọn:** đề bài có nguồn Oracle. Code DE ghi cứng `oracle-db:1521/XEPDB1` (`src/ingestion/bronze_ingestor.py:48`), và volume `oracle_data` đã có dữ liệu nguồn. Image của Gerald Venzl (Oracle) là image Oracle XE phổ biến nhất trên Docker Hub: tự tạo `APP_USER`, có sẵn `healthcheck.sh`, bản `slim` nhỏ hơn bản đầy đủ.
 - **Vì sao không chọn khác:** image chính thức `container-registry.oracle.com` phải đăng nhập và chấp nhận điều khoản, khởi động chậm. `gvenzl/oracle-free:23-slim` (23ai) còn được duy trì, nhưng tên PDB mặc định là `FREEPDB1`: đổi sang sẽ phá code DE và phải nạp lại dữ liệu → để sau hạn nộp.
 - **Công nghệ bên trong:** Oracle Linux 8.10, Oracle Database XE 21c (CDB `XE` + PDB `XEPDB1`), listener TNS.
 - **Giải quyết vấn đề gì:** mô phỏng hệ thống nguồn giao dịch (core/CRM) để luyện ingest JDBC incremental theo `updated_at`.
 - **Thành phần chức năng:** listener (`tnslsnr`), các tiến trình nền `ora_*` (PMON, DBWn, LGWR…), PDB `XEPDB1`, schema ứng dụng `lakehouse`.
 - **Cổng / mạng:** 1521 (SQL*Net), publish `127.0.0.1:1521`; mạng `lakehouse_net`. Được gọi bởi Spark executor (JDBC) và Trino (catalog `oracle`).
-- **Bảo mật / phân quyền:** chạy user `oracle` (54321), không root. `ORACLE_PASSWORD` cho SYS/SYSTEM, `APP_USER` chỉ sở hữu schema của mình. Qua Trino, catalog `oracle` **chỉ đọc** với mọi user (`rules.json`).
+- **Bảo mật / phân quyền:** chạy user `oracle` (54321), không root. Chỉ riêng `oradism` là setuid root, đúng như bản cài Oracle chuẩn sau `root.sh`; nó chỉ dùng để đặt độ ưu tiên tiến trình, trong phạm vi `SYS_NICE` của container. `ORACLE_PASSWORD` cho SYS/SYSTEM, `APP_USER` chỉ sở hữu schema của mình. Qua Trino, catalog `oracle` **chỉ đọc** với mọi user (`rules.json`).
 - **Tài nguyên:** XE tự giới hạn 2 CPU, 2 GB RAM (SGA+PGA), 12 GB dữ liệu người dùng. Đo được ~1.9 GB; `mem_limit` 2.5 GB.
 - **Điểm yếu:** không mã nguồn mở; XE 21c không có bản vá; image build 09/2024. **Giảm thiểu:** chỉ mở `127.0.0.1`, chỉ là dữ liệu giả lập. **Lộ trình:** `gvenzl/oracle-free:23-slim` + PDB `XEPDB1`.
 
