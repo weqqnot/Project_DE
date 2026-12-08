@@ -4,6 +4,8 @@ Airflow điều phối, Spark xử lý, Iceberg quản lý bảng, MinIO giữ t
 
 Nếu dựng từ đầu, mở [hướng dẫn dựng và nghiệm thu trên Windows](docs/dung-may-moi.md). Mỗi bước có kết quả để đối chiếu.
 
+Muốn biết mỗi service để làm gì và đáp ứng hạng mục nào của đề bài, đọc [bản đồ hạ tầng](docs/platform/ban-do-ha-tang.md).
+
 ```mermaid
 flowchart LR
     Source[Oracle và CSV] --> Spark

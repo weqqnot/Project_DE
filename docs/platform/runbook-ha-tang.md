@@ -1,5 +1,7 @@
 # Runbook sự cố hạ tầng — theo 4 nhóm lỗi trang 12 của đề bài
 
+> Bản đồ toàn bộ hạ tầng: [`ban-do-ha-tang.md`](ban-do-ha-tang.md).
+>
 > Chủ sở hữu: Data Platform. Lỗi của pipeline và dữ liệu nằm ở `docs/tong-hop-loi-va-cach-fix.md` (DE) và tài liệu DataOps.
 >
 > **Bước 0 cho mọi sự cố:** chạy `python infrastructure/scripts/platform_check.py`. Mục nào FAIL thì đi thẳng tới phần tương ứng bên dưới.
@@ -116,6 +118,6 @@ docker compose logs --tail 50 trino | grep -iE 'error|denied'        # 4. Trino 
 
 ## Sau khi sửa
 
-1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 12/12 PASS (mã thoát 0).
+1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 13/13 PASS (mã thoát 0). Trên máy mới Oracle chưa có dữ liệu, nên mục 13 FAIL là đúng kỳ vọng (xem `docs/dung-may-moi.md` bước 7).
 2. Chạy thử một pipeline: `docker compose exec airflow-scheduler airflow dags test customers_pipeline`.
 3. Ghi lỗi mới vào `docs/tong-hop-loi-va-cach-fix.md` (báo DE) hoặc vào file này (lỗi hạ tầng).

@@ -1,6 +1,8 @@
 # Bộ câu hỏi vấn đáp — phần Data Platform và kiến thức chéo
 
 > Dùng để ôn trước buổi vấn đáp (30 điểm, tính chung cho 3 người). Câu trả lời dựa trên hệ thống thật của nhóm 5. Đề bài trang 15 yêu cầu **mỗi thành viên nắm được cả 3 mảng**.
+>
+> Câu hỏi về "service này để làm gì, bỏ được không": xem bảng trong [`ban-do-ha-tang.md`](ban-do-ha-tang.md) mục 3 và 4.
 
 ## A. Kiến thức chung (trang 14)
 

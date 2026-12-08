@@ -2,6 +2,8 @@
 
 File này giải thích ý nghĩa các trường (field) được dùng trong `docker-compose.yml` ở root project, và cách từng service trong hạ tầng lakehouse được khai báo.
 
+> Muốn biết **mỗi service để làm gì, đáp ứng hạng mục nào của đề bài, bỏ đi thì sao**: đọc [`platform/ban-do-ha-tang.md`](platform/ban-do-ha-tang.md) trước. File này là phần chi tiết kỹ thuật.
+
 ## 1. Ý nghĩa các trường cấu hình chung
 
 ### 1.1. Các khối top-level
@@ -36,6 +38,9 @@ File này giải thích ý nghĩa các trường (field) được dùng trong `d
 
 ### 2.1. `oracle-db`
 Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeline ingest (Spark/Airflow) đọc dữ liệu đưa vào lakehouse.
+- Image `lakehouse-oracle-xe:21-slim` build từ `infrastructure/oracle/Dockerfile` (gốc `gvenzl/oracle-xe:21-slim`). Dockerfile chỉ đặt lại quyền setuid cho `oradism`; thiếu quyền này Oracle báo ORA-00800 mỗi lần khởi động.
+- `infrastructure/oracle/startdb/` chạy mỗi lần khởi động để tắt các cảnh báo không áp dụng cho container (`_disable_image_check`, `dispatchers`).
+- `stop_grace_period: 60s`: Docker Desktop mặc định chỉ chờ khoảng 3 s rồi kill, Oracle cần thời gian `shutdown immediate`.
 - `healthcheck` dùng chính script `healthcheck.sh` có sẵn trong image `gvenzl/oracle-xe`.
 - Bảng nguồn không tự tạo khi container khởi động: nạp 4 bảng mẫu theo [dung-may-moi.md](dung-may-moi.md) mục 7.1.
 - Volume `oracle_data` giữ lại datafile của Oracle qua các lần restart container.
@@ -91,7 +96,7 @@ Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dock
 
 ### 2.8. `superset-init` / `superset`
 Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfile` thành `lakehouse-superset:3.1.0`), mô hình init-job + service tương tự Airflow:
-- **`infrastructure/superset/Dockerfile`**: image gốc `apache/superset:3.1.0` **không có sẵn driver kết nối Trino** (chỉ có `PyHive`, một driver khác không tương thích) — nếu dùng thẳng image gốc, tạo database connection kiểu Trino trong Superset UI sẽ báo lỗi `Could not load database driver: TrinoEngineSpec`. Dockerfile cài thêm `pip install trino sqlalchemy-trino` để đăng ký đúng dialect SQLAlchemy cho Trino.
+- **`infrastructure/superset/Dockerfile`**: image gốc `apache/superset:3.1.0` **không có sẵn driver kết nối Trino** (chỉ có `PyHive`, một driver khác không tương thích) — nếu dùng thẳng image gốc, tạo database connection kiểu Trino trong Superset UI sẽ báo lỗi `Could not load database driver: TrinoEngineSpec`. Dockerfile cài thêm `trino` và `sqlalchemy-trino` (pin phiên bản) để đăng ký đúng dialect SQLAlchemy cho Trino, cài `google-auth` để hết lỗi dialect gsheets có sẵn trong image, và thêm `exec` trước `gunicorn` để Superset tắt êm khi dừng stack.
 - **`superset-init`**: chạy `superset db upgrade` (tạo/migrate schema metadata của Superset trong Postgres), `superset fab create-admin` (tạo user admin), `superset init` (tạo role/permission mặc định). Chạy xong thì thoát.
 - **`superset`**: service chạy thật, expose UI qua cổng `8088`, chỉ start sau khi `superset-init` hoàn tất thành công.
 - `DATABASE_*`: các biến mà image Superset dùng để tự sinh connection string tới Postgres (DB `superset`) cho metadata của chính Superset — khác với các connection mà người dùng sẽ khai báo trong UI để Superset query dữ liệu qua Trino.
@@ -103,7 +108,8 @@ Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfil
 
 - `mailpit` nhận SMTP nội bộ ở cổng `1025`. Máy Windows mở hộp thư thử tại `http://localhost:8025`.
 - `redis` chuyển việc cho Celery. `superset-worker` đợi Superset, Redis và Mailpit. `superset-beat` đưa công việc vào hàng đợi theo lịch.
-- Luồng SQL Lab truy vấn trực tiếp qua Trino. Lệnh dựng luồng lõi trong [hướng dẫn Windows](dung-may-moi.md) bật Mailpit cho cảnh báo Airflow. Các service Redis, worker và beat được bật riêng khi nghiệm thu Superset Reports.
+- Luồng SQL Lab truy vấn trực tiếp qua Trino, không cần Redis, worker hay beat. Mailpit còn nhận email DAG lỗi của Airflow.
+- Ba service Redis, worker và beat chỉ phục vụ Superset Alerts & Reports. Script tạo alert của DataOps đã bị xoá ở merge `f161199`. Platform đang hỏi DataOps còn dùng không; nếu không sẽ gỡ cả ba ([bàn giao DataOps mục 8](platform/ban-giao/dataops-2026-12-09.md)).
 
 ## 3. Thứ tự khởi động tổng quát
 

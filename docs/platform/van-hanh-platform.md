@@ -1,5 +1,7 @@
 # Vận hành phần Data Platform
 
+> Bản đồ toàn bộ hạ tầng (mỗi service để làm gì): [`ban-do-ha-tang.md`](ban-do-ha-tang.md). Xử lý lỗi: [`runbook-ha-tang.md`](runbook-ha-tang.md).
+>
 > Chủ sở hữu: Data Platform. Tài liệu chung `docs/lenh-van-hanh-giam-sat.md` do DE/DO quản lý. File này chỉ gồm thao tác vận hành của các thành phần Platform.
 
 ## 1. Bucket và DB catalog Iceberg (chốt 06/12/2026)
