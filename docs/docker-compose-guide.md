@@ -51,7 +51,7 @@ Object storage tương thích S3, đóng vai trò **warehouse layer** vật lý 
 > Lưu ý lịch sử: thiết kế ban đầu có 1 service `mc` riêng chạy script `create-buckets.sh` để tạo bucket, dùng image `minio/minio` + `minio/mc` chính thức. Giữa năm 2025, MinIO Inc. khoá quyền pull công khai với cả 2 image này (Docker Hub, quay.io, và cả file binary tải trực tiếp đều bị chặn) — đã đổi sang `bitnamilegacy/minio` (image Bitnami lưu các version cũ, maintain bởi Broadcom) và bỏ hẳn service `mc` vì image mới tự tạo bucket được.
 
 ### 2.3. `postgres`
-Database quan hệ dùng làm **metadata store chung** cho 3 thành phần: metadata DB của Airflow, metadata DB của Superset, và backend JDBC của Iceberg REST Catalog — mỗi thành phần có DB/user riêng (`airflow`, `superset`, `iceberg_catalog`; password lấy từ `.env`), tạo bởi script init trong `./infrastructure/postgres/init`.
+Database quan hệ dùng làm **metadata store chung** cho 3 thành phần: metadata DB của Airflow, metadata DB của Superset, và backend JDBC của Iceberg REST Catalog — mỗi thành phần có DB/user riêng (`airflow`, `superset`, `iceberg_catalog_lakehouse`; password lấy từ `.env`), tạo bởi script init trong `./infrastructure/postgres/init`.
 - `healthcheck` dùng `pg_isready`, các service phụ thuộc Postgres đều chờ `service_healthy`.
 
 ### 2.4. `iceberg-rest`

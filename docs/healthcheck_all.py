@@ -123,11 +123,11 @@ check("Database 'superset' tồn tại",
     )[-1]
 )
 
-check("Database 'iceberg_catalog' tồn tại",
+check("Database 'iceberg_catalog_lakehouse' tồn tại",
     lambda: (
         out := docker_exec("postgres", "psql", "-U", "postgres", "-tAc",
-                           "SELECT datname FROM pg_database WHERE datname='iceberg_catalog'"),
-        out if out == "iceberg_catalog" else (_ for _ in ()).throw(RuntimeError("DB iceberg_catalog không tồn tại"))
+                           "SELECT datname FROM pg_database WHERE datname='iceberg_catalog_lakehouse'"),
+        out if out == "iceberg_catalog_lakehouse" else (_ for _ in ()).throw(RuntimeError("DB iceberg_catalog_lakehouse không tồn tại"))
     )[-1]
 )
 
@@ -139,8 +139,8 @@ check("User 'superset' kết nối DB superset (SELECT 1)",
     lambda: docker_exec("postgres", "psql", "-U", "superset", "-d", "superset", "-tAc", "SELECT 1")
 )
 
-check("User 'iceberg' kết nối DB iceberg_catalog (SELECT 1)",
-    lambda: docker_exec("postgres", "psql", "-U", "iceberg", "-d", "iceberg_catalog", "-tAc", "SELECT 1")
+check("User 'iceberg' kết nối DB iceberg_catalog_lakehouse (SELECT 1)",
+    lambda: docker_exec("postgres", "psql", "-U", "iceberg", "-d", "iceberg_catalog_lakehouse", "-tAc", "SELECT 1")
 )
 
 
