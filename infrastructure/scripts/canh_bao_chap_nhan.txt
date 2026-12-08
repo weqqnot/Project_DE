@@ -56,7 +56,7 @@ ORA-11 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_or
 ORA-12 | oracle-alert | ^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\], \[\], \[\] | chap-nhan
 ORA-13 | oracle-alert | ^ORA-27302: failure occurred at: skgpiidcompa$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
 ORA-14 | oracle-alert | ^See Note 411\.1 at My Oracle Support for error and packaging details\.$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
-ORA-15 | oracle-alert | ^WARNING: Oracle dynamic library mismatch detected\.$ | chap-nhan
+ORA-15 | oracle-alert | ^WARNING: Oracle dynamic library mismatch detected\. ¦ Libraries of new process does not match libraries which started instance | chap-nhan
 ORA-16 | oracle-alert | ^Warning: Shared server clients will not be able to connect because SHARED_SERVERS is 0$ | chap-nhan
 
 # --- Oracle: alert log, XE khong co kho ban va (OPatch inventory) ---
