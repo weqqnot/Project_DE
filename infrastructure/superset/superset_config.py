@@ -36,6 +36,10 @@ CELERY_CONFIG = ReportsCeleryConfig
 # DB 2 (0, 1 da dung cho Celery). Rollback: xoa dong nay.
 RATELIMIT_STORAGE_URI = f"redis://{_REDIS_AUTH}redis:6379/2"
 
+# Khong cho tao ket noi Google Sheets (ket noi ra Internet, du an khong dung). Driver gsheets van nap duoc
+# (google-auth trong Dockerfile) de Superset khong in canh bao khi liet ke driver. Rollback: xoa dong nay.
+DBS_AVAILABLE_DENYLIST = {"gsheets": {"apsw"}}
+
 SMTP_HOST = "mailpit"
 SMTP_PORT = 1025
 SMTP_STARTTLS = False

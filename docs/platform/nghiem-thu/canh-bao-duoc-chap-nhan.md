@@ -50,6 +50,7 @@ Oracle là **hệ thống nguồn giả lập**. Lỗi trong alert log là lỗi
 | Mã | Cảnh báo | Nguyên nhân | Tác động | Vì sao chấp nhận |
 |---|---|---|---|---|
 | SS-01 | `SupersetErrorsException` + traceback kết thúc bằng `trino error: Access Denied: Cannot access catalog oracle` | Có người (hoặc mục 8 của `platform_check.py`, phép thử âm) truy vấn catalog `oracle` qua SQL Lab, và Trino chặn đúng theo `rules.json`. Superset ghi mọi lỗi truy vấn kèm traceback. | Đây chính là bằng chứng phân quyền đang hoạt động. | Luật chỉ khớp đúng thông điệp chặn catalog `oracle`; mọi lỗi SQL Lab khác vẫn bị tính. |
+| SS-02 | `WARNING:root:Class 'werkzeug.local.LocalProxy' is not mapped` | Request **chưa đăng nhập** vào view có ghi log sự kiện, ví dụ trình duyệt mở `/superset/welcome/` trước khi login. Event logger của Superset 3.1 (`superset/utils/log.py`, khoảng dòng 153) gọi `session.add(g.user)` với người dùng ẩn danh, bắt lỗi và ghi ra `logging.warning`. Tái hiện ngày 08/12: `curl /superset/welcome/` khi chưa đăng nhập sinh đúng 1 dòng. | Không có. Dòng log sự kiện vẫn được ghi với `user_id = NULL`, đúng cho người chưa đăng nhập. | Lỗi nằm trong mã Superset 3.1. Viết event logger riêng để chặn thì sẽ mất bản ghi audit của các lượt truy cập ẩn danh, nên không đáng. |
 
 ## Loại `ban-giao`: vẫn KHÔNG ĐẠT
 
@@ -76,6 +77,7 @@ Commit sau đó:
 - Airflow `duplicate key ... idx_uri_unique` và `Failed to write serialized DAG` khi dựng mới: phân tích DAG tuần tự (`PARSING_PROCESSES=1`).
 - Airflow `section/key [smtp/smtp_user] not found` và `RemovedInAirflow3Warning: Fetching SMTP credentials from configuration variables` (callback email của DAG chạy trong dag-processor): khai báo connection `AIRFLOW_CONN_SMTP_DEFAULT` trỏ tới Mailpit (`MP_SMTP_AUTH_ACCEPT_ANY`). Đây đúng là cách Airflow 3 yêu cầu. Superset gửi không xác thực vẫn được (đã thử).
 - Airflow `ERROR - Exception when executing Executor.end` kèm `BrokenPipeError` mỗi lần dừng scheduler: dumb-init gửi SIGTERM cho cả nhóm tiến trình, làm Manager của LocalExecutor chết trước. Đã chuyển scheduler sang `dumb-init --single-child`; dừng 2 lần trên stack thử, cả hai sạch, mất 3 giây.
+- Superset `Unable to load SQLAlchemy dialect ...: No module named 'google'` (khi mở trang Database hoặc SQL Lab): dialect `gsheets` của gói `shillelagh` có sẵn trong image thiếu `google-auth`. Đã cài `google-auth==2.45.0` (bản mới nhất chưa in `FutureWarning` về Python 3.9 hết hạn) và chặn loại kết nối gsheets bằng `DBS_AVAILABLE_DENYLIST`.
 - Oracle `ORA-00800 [Set Priority Failed]` (VKTM, LGWR): image dẫn xuất `infrastructure/oracle/Dockerfile` trả `oradism` về `root:oinstall 4750`, như bộ cài chuẩn sau `root.sh`, kèm `cap_add: SYS_NICE`. Chỉ thêm `SYS_NICE` hoặc thêm `ulimit rtprio` đều chưa đủ (đã thử).
 - Oracle `ORA-00600 [OSDEP_INTERNAL]`, `dynamic library mismatch`, `SHARED_SERVERS is 0` (từ lần khởi động thứ hai trở đi): `infrastructure/oracle/startdb/01-cau-hinh-container.sql`.
 

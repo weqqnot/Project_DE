@@ -68,6 +68,7 @@ ORA-19 | oracle-db,oracle-alert | ^Warning: VKTM detected a forward time drift\.
 
 # --- Superset ---
 SS-01 | superset | SupersetErrorsException ¦ Traceback \(most recent call last\):.* ¦ superset\.exceptions\.SupersetErrorsException: \[SupersetError\(message='trino error: Access Denied: Cannot access catalog oracle' | chap-nhan
+SS-02 | superset | WARNING:root:Class 'werkzeug\.local\.LocalProxy' is not mapped$ | chap-nhan
 
 # --- Airflow ---
 AF-01 | airflow-init | No user yet created, use flask fab command to do it | chap-nhan

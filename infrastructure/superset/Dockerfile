@@ -4,5 +4,10 @@ FROM ${SUPERSET_IMAGE}
 # Driver Trino cho SQL Lab. Pin dung phien ban dang chay on dinh (12/2026) de moi lan build ra cung mot image;
 # truoc day khong pin nen pip tu lay ban moi nhat.
 USER root
-RUN pip install --no-cache-dir "trino==0.340.0" "sqlalchemy-trino==0.5.0"
+# google-auth: goi shillelagh co san trong image dang ky dialect gsheets nhung thieu phu thuoc nay -> moi lan Superset
+# liet ke driver (trang Database, SQL Lab) in "Unable to load SQLAlchemy dialect ...: No module named 'google'".
+# Pin 2.45.0: ban moi nhat chua in FutureWarning "Python 3.9 past its end of life" (2.47+ in canh bao nay).
+# Loai ket noi Google Sheets van bi chan trong superset_config.py (DBS_AVAILABLE_DENYLIST).
+# Rollback: bo "google-auth==2.45.0" khoi dong duoi, build lai.
+RUN pip install --no-cache-dir "trino==0.340.0" "sqlalchemy-trino==0.5.0" "google-auth==2.45.0"
 USER superset
