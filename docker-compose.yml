@@ -478,6 +478,12 @@ services:
         condition: service_healthy # job Spark can catalog san sang
       spark-master:
         condition: service_healthy # spark-submit can master san sang
+    # dumb-init mac dinh (DUMB_INIT_SETSID=1) gui SIGTERM cho CA nhom tien trinh: tien trinh Manager giu hang doi
+    # cua LocalExecutor chet cung luc voi scheduler -> khi dung co "ERROR - Exception when executing Executor.end"
+    # + BrokenPipeError. --single-child: chi scheduler nhan SIGTERM, tu dong executor roi cac tien trinh con dung thu tu.
+    # Van chi nen dung khi khong co DAG dang chay (docs/platform/van-hanh-platform.md muc 5).
+    # Rollback: xoa dong entrypoint nay (quay ve entrypoint cua image).
+    entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: scheduler
     healthcheck:
       test: [ "CMD-SHELL", "curl --fail http://localhost:8974/health || exit 1" ]

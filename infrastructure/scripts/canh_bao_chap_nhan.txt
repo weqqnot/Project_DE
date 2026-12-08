@@ -24,6 +24,7 @@ TRINO-03 | trino | io\.trino\.(memory\.RemoteNodeMemory|metadata\.RemoteNodeStat
 # --- Spark ---
 SPARK-01 | spark-master,spark-worker,airflow-task | NativeCodeLoader: Unable to load native-hadoop library for your platform | chap-nhan
 SPARK-02 | spark-master | WARN Master: Got status update for unknown executor (app-\d+-\d+)/\d+ | chap-nhan | sau:INFO Master: Removing app {1}$
+SPARK-03 | spark-master,spark-worker | ERROR (Master|Worker): RECEIVED SIGNAL TERM$ | chap-nhan
 
 # --- Iceberg REST ---
 ICE-01 | iceberg-rest | Error processing REST request ¦ org\.apache\.iceberg\.exceptions\.RESTException: Unhandled error: ErrorResponse\(code=404, type=NoSuchViewException | chap-nhan
