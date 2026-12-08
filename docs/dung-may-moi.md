@@ -269,7 +269,7 @@ python infrastructure/scripts/platform_check.py
 **Đúng khi thấy:** mỗi dòng bắt đầu bằng `[PASS]`, trừ mục sau là **bình thường trên máy mới**:
 - **Mục 5** (`Trino doc Iceberg`) báo `FAIL`, vì chưa có bảng `gold.fact_sales`. Bảng này chỉ xuất hiện sau khi chạy pipeline ở bước 10.
 
-Sau bước 10, chạy lại lệnh này: phải đạt **10/10**.
+Sau bước 10, chạy lại lệnh này: phải đạt **12/12 PASS**.
 
 **Nếu lỗi:** mục nào FAIL thì đọc phần ghi chú cuối dòng của mục đó, rồi tra `docs/platform/runbook-ha-tang.md`.
 
@@ -470,7 +470,7 @@ UNION ALL SELECT 'Gold', count(*) FROM iceberg.gold.fact_sales
 **Đúng khi thấy:**
 - 4 DAG đều xanh.
 - Bronze `2`, Silver `2`, Gold `2`: mỗi tầng có 1 đơn từ Oracle và 1 đơn từ CSV.
-- Script kiểm tra đạt **10/10**.
+- Script kiểm tra đạt **12/12 PASS**.
 
 **Nếu lỗi:**
 - Một ô task màu đỏ: bấm vào ô đó → **Logs**, rồi đọc dòng lỗi đầu tiên.

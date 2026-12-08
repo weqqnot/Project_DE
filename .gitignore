@@ -9,6 +9,9 @@ infrastructure/airflow/logs/*
 
 data/*
 
+# Du lieu GIA sinh boi infrastructure/testdata/sinh_du_lieu_thu.py (chi dung cho stack thu)
+infrastructure/testdata/sinh-ra/
+
 # Ban sao luu Postgres (chua du lieu + hash mat khau), sinh boi service pg-backup
 backups/
 

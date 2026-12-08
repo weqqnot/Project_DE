@@ -419,7 +419,7 @@ flowchart LR
 | Chạy lại bị nhân đôi dữ liệu | Watermark + `MERGE` theo khoá (đã kiểm: chạy lại, số dòng giữ nguyên) | code DE |
 | Lỗi tạm thời (mạng chập chờn) | Airflow tự thử lại 1 lần sau 5 phút | `dag_common.py` |
 | Hai job Spark tranh RAM | Pool `spark` 1 slot | Airflow |
-| Không biết hệ thống có ổn không | `platform_check.py` kiểm 10 mục bằng một lệnh | `infrastructure/scripts/` |
+| Không biết hệ thống có ổn không | `platform_check.py` kiểm 13 mục (chỉ đọc) bằng một lệnh | `infrastructure/scripts/` |
 
 ### 5.2. Điểm lỗi đơn (SPOF) — điểm yếu thật của mô hình 1 máy
 

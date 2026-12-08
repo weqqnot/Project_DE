@@ -51,7 +51,7 @@
 - Ngày 07/12 Platform gỡ proxy vì:
   - Đề bài không yêu cầu báo cáo email tự động; Superset Alerts & Reports đã gửi báo cáo.
   - Bớt một đường HTTP không mật khẩu và một nơi giữ mật khẩu `airflow_service`.
-- Giờ mọi DAG/script đọc Trino đều qua HTTPS bằng Connection `trino_default` (chỉ đọc). Script `platform_check.py` dùng đúng lối này và vẫn đạt 10/10.
+- Giờ mọi DAG/script đọc Trino đều qua HTTPS bằng Connection `trino_default` (chỉ đọc). Script `platform_check.py` dùng đúng lối này và đạt 12/12 PASS (mục 5–8).
 
 **9. Vì sao chọn và giữ các image hiện tại?**
 - Ưu tiên image chính thức, có ghim phiên bản; jar trong image được kiểm SHA-256.

@@ -116,6 +116,6 @@ docker compose logs --tail 50 trino | grep -iE 'error|denied'        # 4. Trino 
 
 ## Sau khi sửa
 
-1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 10/10.
+1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 12/12 PASS (mã thoát 0).
 2. Chạy thử một pipeline: `docker compose exec airflow-scheduler airflow dags test customers_pipeline`.
 3. Ghi lỗi mới vào `docs/tong-hop-loi-va-cach-fix.md` (báo DE) hoặc vào file này (lỗi hạ tầng).

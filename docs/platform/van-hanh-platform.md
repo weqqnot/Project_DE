@@ -130,7 +130,7 @@ Mọi DAG hoặc script chạy trong Airflow muốn đọc Trino đều đi **m�
 - Chứng chỉ để kiểm TLS: file ở đường dẫn `TRINO_CA_CERT`.
 - Thư viện `trino` đã có sẵn trong image Airflow.
 - Điều kiện: `.env` có `TRINO_AIRFLOW_PASSWORD` khớp mật khẩu `airflow_service` trong `password.db`.
-- Mẫu code đang chạy thật: biến `TRINO_TRONG_CONTAINER` trong `infrastructure/scripts/platform_check.py` (mục 5 và 6 của script dùng lối này).
+- Mẫu code đang chạy thật: biến `TRINO_TRONG_CONTAINER` trong `infrastructure/scripts/platform_check.py` (mục 5–7 của script dùng lối này).
 
 **Ngày 07/12/2026: đã gỡ `trino-proxy`.** Proxy là cầu nối HTTP không mật khẩu, chỉ phục vụ DAG `daily_report` của DataOps.
 - Lý do gỡ: đề bài không yêu cầu báo cáo email tự động; Superset Alerts & Reports đã gửi báo cáo; bớt một đường HTTP không mật khẩu và bớt một nơi giữ mật khẩu `airflow_service`.
