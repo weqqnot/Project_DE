@@ -6,12 +6,12 @@ dim_customers không nằm ở đây mà ở sales_pipeline, vì phân khúc kh�
 
 from airflow import DAG
 
-from dag_common import DAG_ARGS, bronze_task, done_task, silver_task
+from dag_common import DAG_ARGS, bronze_task, done_task, gold_task, silver_task
 
 
 with DAG(dag_id="customers_pipeline", schedule="@daily", tags=["customers"], doc_md=__doc__, **DAG_ARGS):
     oracle = bronze_task("customers", "oracle")
     csv = bronze_task("customers", "csv")
 
-    ( [oracle, csv] >> silver_task("customers") >> done_task("customers"))
+    ( [oracle, csv] >> silver_task("customers") >> gold_task("customers") >> done_task("customers"))
 

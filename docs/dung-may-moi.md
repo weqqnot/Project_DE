@@ -101,6 +101,8 @@ docker compose exec -T minio mc ls local
 
 Lần dựng đầu, container scheduler có thể đã hiện `Up` trước khi gửi heartbeat. Nếu `airflow jobs check` báo `No alive jobs found`, đợi rồi kiểm tra lại. Chạy pipeline sau khi scheduler đã gửi heartbeat và cả bốn DAG nghiệp vụ đã xuất hiện trong Airflow.
 
+Sau khi hạ tầng khỏe mạnh, làm theo [hướng dẫn dựng Ops Dashboard](ops-dashboard-quickstart.md) để tạo datasets/charts trên Superset và ghi snapshot Docker metrics vào PostgreSQL local.
+
 ## 4. Kiểm tra đường đi Spark → Iceberg → MinIO → Trino
 
 1. Mở [Airflow](http://localhost:8083), tìm `test_bronze_connectivity`, bật công tắc nếu đang Paused và bấm **Trigger DAG**. DAG này tạo dữ liệu nhỏ trong các bảng `test_connectivity`.

@@ -26,6 +26,7 @@ with DAG(
     dim_products = gold_task("dim_products")
     dim_stores = gold_task("dim_stores")
     dim_date = gold_task("dim_date")
+    dim_customers = gold_task("dim_customers")
 
     fact_sales = gold_task("fact_sales")
     
@@ -33,4 +34,4 @@ with DAG(
     done = done_task("sales", "gold")
 
     # Các dim nền tảng chạy trước -> fact_sales -> dim_customers (BR-12 đọc từ fact_sales) -> done
-    [dim_products, dim_stores, dim_date] >> fact_sales >> done
+    [dim_products, dim_stores, dim_date, dim_customers] >> fact_sales >> done

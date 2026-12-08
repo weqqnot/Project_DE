@@ -14,8 +14,7 @@ MASTERS = [Dataset("lakehouse://customers"), Dataset("lakehouse://stores"), Data
 
 with DAG(dag_id="sales_pipeline", schedule=MASTERS, tags=["sales"], doc_md=__doc__, **DAG_ARGS):
     (
-        bronze_task("sales", "oracle")
-        >> bronze_task("sales", "csv")  # nối tiếp: 2 nguồn ghi chung bảng bronze.sales
+        [bronze_task("sales", "oracle"), bronze_task("sales", "csv")]  # nối tiếp: 2 nguồn ghi chung bảng bronze.sales
         >> silver_task("sales")
         >> gold_task("dim_date")  # lịch phủ ngày đặt hàng và ngày khai trương cửa hàng
         >> gold_task("fact_sales")
