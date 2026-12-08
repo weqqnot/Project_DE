@@ -83,6 +83,11 @@ x-airflow-common: &airflow-common
     TRINO_CA_CERT: /opt/airflow/trino-ca/ca.crt
     # Scheduler mo /health o cong 8974 (chi trong container) cho healthcheck
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Phan tich file DAG tuan tu (mac dinh 2 tien trinh song song). Khi dung moi, 2 DAG cung khai bao
+    # Dataset lakehouse://... duoc phan tich cung luc -> ca hai INSERT vao bang dataset -> loi
+    # "duplicate key ... idx_uri_unique" va "Failed to write serialized DAG" (Airflow 2.9.3).
+    # Repo chi co ~9 file DAG nen chay tuan tu khong cham dang ke. Rollback: xoa dong nay (ve 2).
+    AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
     # 1. Thư mục DAG chính
@@ -221,7 +226,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER}" ]
+      # Kiem qua TCP (-h 127.0.0.1), khong qua Unix socket: khi khoi tao lan dau, image chay 1 server TAM
+      # chi nghe socket de chay init/*.sh roi tat. Kiem qua socket se bao "healthy" o pha tam (service
+      # phu thuoc khoi dong qua som) va lan kiem trung luc server tam dang tat sinh log
+      # "FATAL: the database system is shutting down". Rollback: bo "-h 127.0.0.1".
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER}" ]
       interval: 10s
       timeout: 5s
       retries: 10

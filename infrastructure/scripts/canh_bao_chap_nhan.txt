@@ -21,6 +21,7 @@ SPARK-01 | spark-master,spark-worker,airflow-task | NativeCodeLoader: Unable to 
 ICE-01 | iceberg-rest | Error processing REST request ¦ org\.apache\.iceberg\.exceptions\.RESTException: Unhandled error: ErrorResponse\(code=404, type=NoSuchViewException | chap-nhan
 PG-01 | postgres | WARNING:\s+no usable system locales were found | chap-nhan
 PG-02 | postgres | initdb: warning: enabling "trust" authentication for local connections | chap-nhan
+PG-03 | postgres | ERROR:  relation "(log|connection|ab_user|ab_register_user)" does not exist at character | chap-nhan
 ORA-01 | oracle-db | WARNING: \$ORACLE_PASSWORD has been specified but the database is already initialized | chap-nhan
 ORA-02 | oracle-db | WARNING: If you want to reset the password, please run the resetPassword command | chap-nhan
 AF-01 | airflow-init | No user yet created, use flask fab command to do it | chap-nhan
