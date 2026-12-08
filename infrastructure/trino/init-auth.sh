@@ -39,6 +39,9 @@ fi
 
 # Publish only the public CA certificate for clients in other containers (Airflow mounts .auth/public).
 mkdir -p public
+# umask 077 o tren lam public/ thanh 700 -> Airflow (uid 50000) khong doc duoc CA.
+# public/ chi chua CA cong khai nen mo 755; khoa rieng van nam trong files/ (700).
+chmod 755 public
 cp files/tls/ca.crt public/ca.crt
 chmod 644 public/ca.crt
 
