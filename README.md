@@ -85,7 +85,7 @@ Port được khai báo trong `docker-compose.yml` (mục `ports`). Tài khoản
 ```
 project-de/
 ├── .env.example              # Mẫu cấu hình, copy thành .env rồi điền giá trị thật
-├── docker-compose.yml        # Toàn bộ service hạ tầng
+├── docker-compose.yml        # Toàn bộ service hạ tầng (giải thích từng dòng: docs/platform/giai-thich-cau-hinh.md)
 ├── data/<bảng>/YYYY-MM-DD.csv  # Nguồn CSV (customers, products, stores, sales)
 ├── docs/                     # Tài liệu, mục lục ở docs/README.md
 │   ├── platform/             # Tài liệu của Data Platform: bản đồ, vận hành, runbook, nghiệm thu, bàn giao
@@ -123,6 +123,8 @@ project-de/
 ```
 
 Test của `bronze/`, `gold/`, `common/` bị mất khi merge nhánh `testpipeline`, DE đang khôi phục ([bàn giao DE](docs/platform/ban-giao/de-2026-12-08.md) mục 2).
+
+File cấu hình hạ tầng (compose, Dockerfile, Spark, Trino, script `.sh`) không có comment. Lý do và cách rollback của từng dòng nằm trong [giải thích cấu hình](docs/platform/giai-thich-cau-hinh.md).
 
 Thêm bảng mới không cần sửa runner: khai báo trong `src/config/<tầng>_tables.yaml`, viết `tables/<bảng>.py`, thêm DDL `src/sql/ddl/<tầng>/<bảng>.sql`. Hướng dẫn chi tiết ở đầu mỗi file yaml.
 

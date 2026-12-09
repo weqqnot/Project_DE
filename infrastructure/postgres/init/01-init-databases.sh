@@ -25,7 +25,6 @@ EOSQL
 EOSQL
 }
 
-#                        database         user      password
 create_user_and_database airflow          airflow   "$AIRFLOW_DB_PASSWORD"
 create_user_and_database superset         superset  "$SUPERSET_DB_PASSWORD"
 create_user_and_database iceberg_catalog_lakehouse  iceberg  "$ICEBERG_CATALOG_DB_PASSWORD"

@@ -16,6 +16,7 @@ Tài liệu được xếp theo việc người đọc cần làm. Người mớ
 | Tài liệu | Nội dung | Chủ |
 |---|---|---|
 | [Hướng dẫn chạy hạ tầng](huong-dan-chay-ha-tang.md) | Chạy từng bước, bảng truy cập, dừng và xoá, lỗi thường gặp | DE |
+| [Giải thích cấu hình hạ tầng](platform/giai-thich-cau-hinh.md) | Vì sao từng dòng trong compose, Dockerfile, Spark, Trino, script có giá trị đó, và cách rollback (file cấu hình không có comment) | Platform |
 | [Giải thích docker-compose.yml](docker-compose-guide.md) | Ý nghĩa các trường cấu hình và vai trò từng service | Platform, DE |
 | [Vận hành Data Platform](platform/van-hanh-platform.md) | Việc hằng ngày, sao lưu, khôi phục, dọn log | Platform |
 | [Runbook sự cố hạ tầng](platform/runbook-ha-tang.md) | Xử lý lỗi theo 4 nhóm của đề bài | Platform |

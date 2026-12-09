@@ -2,7 +2,6 @@
 set -eu
 umask 077
 
-# /work is the local, Git-ignored .auth directory.
 cd /work
 mkdir -p files
 
@@ -12,7 +11,6 @@ if [ ! -e trino.env ]; then
 fi
 
 if [ ! -d files/tls ]; then
-    # Keep the CA signing key and intermediate files out of the host mount.
     work_dir=$(mktemp -d)
     staged_tls=$(mktemp -d files/.tls.XXXXXX)
     trap 'rm -rf "$work_dir" "$staged_tls"' EXIT
@@ -37,15 +35,11 @@ EOF
     mv -T "$staged_tls" files/tls
 fi
 
-# Publish only the public CA certificate for clients in other containers (Airflow mounts .auth/public).
 mkdir -p public
-# umask 077 o tren lam public/ thanh 700 -> Airflow (uid 50000) khong doc duoc CA.
-# public/ chi chua CA cong khai nen mo 755; khoa rieng van nam trong files/ (700).
 chmod 755 public
 cp files/tls/ca.crt public/ca.crt
 chmod 644 public/ca.crt
 
-# Create the file if needed and preserve any existing password hashes.
 password_file=files/password.db
 touch "$password_file"
 

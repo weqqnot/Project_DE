@@ -1,27 +1,3 @@
-# =====================================================================
-# STACK THỬ CÔ LẬP (chỉ dùng để kiểm thử, KHÔNG dùng cho stack chính)
-# =====================================================================
-# File này "đè" lên docker-compose.yml để dựng một bản sao tách biệt:
-#   - tên project riêng  -> volume/network riêng (lakehouse_test_*), không đụng dữ liệu stack chính
-#   - tên container riêng (tiền tố t-) -> không trùng tên với stack chính
-#   - cổng host riêng (thêm 10000)     -> không tranh cổng với stack chính
-#   - Oracle tự nạp DỮ LIỆU GIẢ từ infrastructure/testdata/sinh-ra/oracle-init
-#
-# Luôn chạy trong MỘT THƯ MỤC RIÊNG (git worktree), để các bind mount
-# (./backups, ./infrastructure/airflow/logs, ./infrastructure/trino/.auth, ./data)
-# cũng tách khỏi thư mục của stack chính. Hướng dẫn đầy đủ: docs/platform/stack-thu.md
-#
-# Lệnh dùng (trong thư mục worktree):
-#   docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
-#   docker compose -f docker-compose.yml -f docker-compose.test.yml down -v   # xoá sạch stack thử
-#
-# Máy 12 GB (WSL 8 GB) KHÔNG đủ RAM chạy song song 2 stack: dừng stack chính trước
-# (docker compose stop ở thư mục chính - dữ liệu vẫn giữ nguyên).
-# Rollback: xoá file này; stack chính không phụ thuộc vào nó.
-# =====================================================================
-
-# Tên project cố định: kể cả quên -p, volume vẫn mang tiền tố lakehouse_test_
-# (biến COMPOSE_PROJECT_NAME trong .env của worktree cũng phải là lakehouse_test)
 name: lakehouse_test
 
 services:
@@ -30,7 +6,6 @@ services:
     ports: !override
       - "127.0.0.1:11521:1521"
     volumes:
-      # Thêm thư mục seed: image gvenzl chạy các file *.sql ở đây MỘT LẦN, khi volume Oracle còn trống
       - ./infrastructure/testdata/sinh-ra/oracle-init:/container-entrypoint-initdb.d:ro
 
   minio:
