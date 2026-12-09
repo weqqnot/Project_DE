@@ -25,7 +25,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-db_design_oracle.ipynb
 .claude
 
 
@@ -34,3 +33,6 @@ tests/dataops_task2/sql/
 src/monitoring/
 
 dashboard.md
+
+# Ban nhap de cuong bao cao (lam rieng, nop bang docx)
+docs/platform/Tài liệu.md
