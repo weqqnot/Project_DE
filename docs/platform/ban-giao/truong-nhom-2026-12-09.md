@@ -37,7 +37,7 @@ Theo mức ưu tiên. Chi tiết, bằng chứng và cách sửa nằm trong fil
 | 6 | Giữ hay gỡ Superset Celery (`redis`, `superset-worker`, `superset-beat`). Dashboard trong `monitoring/` mâu thuẫn với "Superset (bỏ dashboard)" của đề bài | Nhóm quyết | [dataops-2026-12-09.md](dataops-2026-12-09.md) mục 8 |
 | 7 | Phương án C: sao lưu Oracle thật bằng Data Pump trước buổi demo | DE | [van-hanh-platform.md](../van-hanh-platform.md) mục 5 |
 | 8 | Test bị xoá khi merge `testpipeline` | DE | [de-2026-12-08.md](de-2026-12-08.md) mục 2 |
-| 9 | Dọn: namespace `legacy_*`, file lẻ ở thư mục gốc; trỏ link từ 2 tài liệu của DE sang bản đồ hạ tầng | Platform / chủ file | [ban-do-ha-tang.md](../ban-do-ha-tang.md) mục 6; [de-2026-12-08.md](de-2026-12-08.md) mục 4 |
+| 9 | Dọn: namespace `legacy_*`, file lẻ ở thư mục gốc; trỏ link từ 2 tài liệu của DE sang bản đồ hạ tầng | Platform / chủ file | [ban-do-ha-tang.md](../ban-do-ha-tang.md) mục 6; [de-2026-12-08.md](de-2026-12-08.md) mục 4; danh sách cụ thể: [don-repo-2026-12-09.md](don-repo-2026-12-09.md) |
 
 Sau khi DataOps sửa mục 1 và 3, Platform chạy lại phép thử trên stack thử dựng mới. Tiêu chí: `doi_soat_du_lieu_thu.py` khớp 42/42, `quet_log` không còn DO-01.
 

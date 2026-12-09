@@ -93,9 +93,9 @@ Theo trang 8: *xây dựng và duy trì nền tảng — kiến trúc, tài nguy
 
 ### 2.3. Không thuộc Platform (không sửa)
 
-- **DE:** `src/**` (gồm `src/config/`, `src/sql/ddl/`), `tests/` (trừ `tests/dataops_*`), `infrastructure/oracle/init/`, `docs/design/`, `data/`.
+- **DE:** `src/**` (gồm `src/config/`, `src/sql/ddl/`), `tests/` (trừ `tests/dataops_*`), script nạp dữ liệu Oracle (chưa có trên nhánh), `docs/design/`, `data/`.
 - **DE/DO:** `infrastructure/airflow/dags/**`, `infrastructure/airflow/plugins/**`.
-- **DO:** `infrastructure/superset/ops_dashboard.py`, `infrastructure/superset/setup_alerts_reports.py`, `docs/healthcheck_all.py`, `tests/dataops_*`, `docs/KiemThu_Lakehouse_DataOps.xlsx`.
+- **DO:** `monitoring/` (thay cho `ops_dashboard.py`, `setup_alerts_reports.py` dự kiến ban đầu), `docs/healthcheck_all.py`, `tests/dataops_*`, `docs/KiemThu_Lakehouse_DataOps.xlsx`.
 
 ### 2.4. Phân vùng chốt ngày 06/12/2026
 
@@ -145,7 +145,7 @@ Mỗi việc: một commit, có tiêu chí xong và rollback (`git revert <commi
 | ID | Việc | File | Xong khi |
 |---|---|---|---|
 | G1-1 | Recreate stack với toàn bộ thay đổi; chạy lại `init-auth.sh` có `airflow_service` | — | `docker compose ps -a` mọi service `healthy`/`Exited (0)` |
-| G1-2 | Script nghiệm thu hạ tầng `infrastructure/scripts/platform_check.ps1` (PowerShell, chỉ đọc): health từng service, bucket + versioning, REST `/v1/config`, Spark có worker ALIVE, Trino `SHOW CATALOGS`, phân quyền (`INSERT` vào Oracle bị từ chối), Superset `/health`, bản sao lưu < 36h, chứng chỉ Trino còn hạn > 30 ngày. Bổ sung, không thay `docs/healthcheck_all.py` của DO | file mới | Script in PASS/FAIL, exit 0 khi đạt |
+| G1-2 | Script nghiệm thu hạ tầng `infrastructure/scripts/platform_check.py` (Python, chỉ đọc; bản đầu dự kiến viết bằng PowerShell): health từng service, bucket + versioning, REST `/v1/config`, Spark có worker ALIVE, Trino `SHOW CATALOGS`, phân quyền (`INSERT` vào Oracle bị từ chối), Superset `/health`, bản sao lưu < 36h, chứng chỉ Trino còn hạn > 30 ngày. Bổ sung, không thay `docs/healthcheck_all.py` của DO | file mới | Script in PASS/FAIL, exit 0 khi đạt |
 | G1-3 | Diễn tập khôi phục `pg_dump` vào Postgres tạm, ghi biên bản | `docs/platform/` | Biên bản có thời gian khôi phục |
 | G1-4 | Chạy `sales_pipeline` để đo RAM thực tế, chỉnh `mem_limit` nếu có OOM | `docker-compose.yml` | Không container nào `OOMKilled=true` |
 

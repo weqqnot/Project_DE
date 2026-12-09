@@ -103,11 +103,12 @@ python infrastructure/scripts/platform_check.py
 
 Kết quả nghiệm thu: `nghiem-thu/bao-cao-nghiem-thu-2026-12.md`.
 
-## 6. Đề xuất dọn (chưa làm)
+## 6. Đề xuất dọn
+
+Đã làm 09/12/2026: xoá `ports.txt`, chuyển `db_design_oracle.ipynb` vào `docs/design/`. Phần thuộc DE/DataOps: [bàn giao dọn repo](ban-giao/don-repo-2026-12-09.md).
 
 | Thứ | Thuộc | Đề xuất |
 |---|---|---|
 | `redis`, `superset-worker`, `superset-beat` | Platform, chờ DataOps | Gỡ nếu DataOps không dùng Alerts & Reports |
 | `legacy_20261206`, `legacy_20261206b` | Platform | Xoá sau khi nhóm chắc chắn không cần đối chiếu (là xoá dữ liệu, cần duyệt) |
-| `ports.txt`, `db_design_oracle.ipynb` ở thư mục gốc | Platform | Chuyển vào `docs/` hoặc xoá |
-| `dashboard.md`, `oracle_lakehouse_table_structures_2.xlsx` ở thư mục gốc | DataOps / DE | Đề nghị chủ file chuyển vào `docs/` |
+| `dashboard.md`, `oracle_lakehouse_table_structures_2.xlsx` ở thư mục gốc | DataOps | Đề nghị chủ file chuyển vào `docs/` |
