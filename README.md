@@ -34,7 +34,7 @@ Sau khi lấy đúng nhánh của nhóm, mở PowerShell tại thư mục có `d
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Điền thông tin của môi trường lab trong `.env` và giữ tệp này ngoài Git. Airflow mặc định kết nối Oracle Docker tại `oracle-db:1521/XEPDB1`. Dữ liệu Oracle nằm trong volume của máy đang chạy. Clone mới cần nạp bốn bảng nguồn trước khi chạy DAG nghiệp vụ. Đặt CSV theo nhóm bảng dưới `data/customers`, `data/products`, `data/stores` và `data/sales`.
+`.env.example` có sẵn giá trị lab (mật khẩu, Fernet key, 3 mật khẩu Trino) nên copy xong là chạy được. Dùng ngoài lab thì đổi hết trước lần `up` đầu và giữ `.env` ngoài Git. Airflow mặc định kết nối Oracle Docker tại `oracle-db:1521/XEPDB1`. Dữ liệu Oracle nằm trong volume của máy đang chạy. Clone mới cần nạp bốn bảng nguồn trước khi chạy DAG nghiệp vụ. Đặt CSV theo nhóm bảng dưới `data/customers`, `data/products`, `data/stores` và `data/sales`.
 
 > Mọi password chỉ khai báo trong `.env`. Spark và Trino không còn hardcode credential: MinIO đi qua khối `x-s3-env` (`AWS_*`) trong `docker-compose.yml`, catalog Trino đọc bằng `${ENV:...}`. Đổi password xong chỉ cần `docker compose up -d` để recreate container. Riêng mật khẩu Oracle và Postgres trên volume đã tồn tại thì phải đổi thêm bằng `ALTER USER`, vì script init chỉ chạy lần đầu.
 
@@ -44,14 +44,14 @@ Nếu đã chạy bản cũ dùng bucket `warehouse`, đọc [quy trình chuyể
 
 ## 3. Chạy hạ tầng
 
-Trước lần khởi động đầu tiên trên mỗi máy, tạo chứng chỉ và tài khoản Trino theo [bước chuẩn bị xác thực](docs/xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ).
+Chứng chỉ, tài khoản Trino (`trino-auth-init`) và kết nối Superset → Trino (`superset-init`) được tạo tự động khi bật, mật khẩu lấy từ `.env`. Chi tiết: [xác thực Trino](docs/xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ).
 
 ```powershell
 docker compose config --quiet
 docker compose up -d --build oracle-db spark-worker trino airflow-scheduler airflow-webserver superset mailpit
 ```
 
-Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải image và thư viện Spark. Cache thư viện được giữ trong volume `airflow_ivy`. Khi stack sẵn sàng, các dịch vụ dài hạn ở trạng thái `Up`, còn `airflow-init` và `superset-init` kết thúc với mã `0`.
+Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải và build image (thư viện Spark đã nằm sẵn trong image Airflow). Khi stack sẵn sàng, các dịch vụ dài hạn ở trạng thái `Up`, còn `trino-auth-init`, `airflow-init` và `superset-init` kết thúc với mã `0`.
 
 Lệnh trên bật luồng pipeline, SQL Lab và Mailpit. Nếu cần lịch báo cáo định kỳ, làm theo mục Superset Reports trong [hướng dẫn Windows](docs/dung-may-moi.md#phụ-lục-b-báo-cáo-định-kỳ-của-superset).
 
@@ -118,7 +118,7 @@ project-de/
 │   └── serving/              # gold_runner.py  + tables/<bảng>.py: Silver -> Gold
 └── tests/
     ├── silver/               # pytest, chạy local không cần Docker: python -m pytest
-    ├── dags/ jobs/           # DAG test_bronze_connectivity: kiểm tra Spark <-> Iceberg / Oracle trong container
+    ├── dags/ jobs/           # DAG thử test_bronze_connectivity (cũ, không mount vào Airflow)
     └── testkit.py            # SparkSession + Iceberg in-memory cho pytest
 ```
 

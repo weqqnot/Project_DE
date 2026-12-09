@@ -45,7 +45,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 # Service chạy 1 lần rồi thoát (thoát mã 0 là đúng)
-SERVICE_CHAY_MOT_LAN = {"minio-init", "airflow-init", "superset-init", "airflow-log-cleanup"}
+SERVICE_CHAY_MOT_LAN = {"trino-auth-init", "minio-init", "airflow-init", "superset-init", "airflow-log-cleanup"}
 BANG_GOLD = ["fact_sales", "dim_customers", "dim_products", "dim_stores", "dim_date"]
 THOI_GIAN_CHO = 60  # giây tối đa cho mỗi lệnh (đổi bằng --timeout)
 

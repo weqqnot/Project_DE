@@ -6,8 +6,8 @@
 # và dữ liệu GIẢ riêng. Dùng để kiểm thử mà không đụng stack chính.
 #
 # Cách dùng (PowerShell, từ thư mục gốc repo chính):
-#   .\infrastructure\scripts\stack_thu.ps1 chuan-bi -Commit <ma-commit>   # tạo worktree + .env + dữ liệu + tài khoản Trino
-#   .\infrastructure\scripts\stack_thu.ps1 bat                            # build + bật 19 service
+#   .\infrastructure\scripts\stack_thu.ps1 chuan-bi -Commit <ma-commit>   # tạo worktree + .env + dữ liệu
+#   .\infrastructure\scripts\stack_thu.ps1 bat                            # build + bật 20 service (trino-auth-init tự tạo tài khoản Trino)
 #   .\infrastructure\scripts\stack_thu.ps1 tat                            # XOÁ SẠCH stack thử (container + volume)
 #   .\infrastructure\scripts\stack_thu.ps1 go-bo                          # gỡ luôn worktree
 #
@@ -71,9 +71,6 @@ if ($Lenh -eq 'chuan-bi') {
         elseif ($d -match '^([A-Z_]*(PASSWORD|SECRET|KEY)[A-Z_]*)=') { "$($Matches[1])=$(New-MatKhau)" }
         else { $d }
     }
-    # Mật khẩu 2 tài khoản Trino còn lại (chỉ stack thử dùng, để tự động hoá bước tạo tài khoản)
-    $ketQua += "TRINO_SUPERSET_PASSWORD=$(New-MatKhau)"
-    $ketQua += "TRINO_HOCVIEN_PASSWORD=$(New-MatKhau)"
     Set-Content -Path (Join-Path $ThuMuc '.env') -Value $ketQua -Encoding Ascii
     Write-Host '.env stack thu: da sinh (mat khau ngau nhien, khong in ra)'
 
@@ -88,31 +85,7 @@ if ($Lenh -eq 'chuan-bi') {
     }
     Write-Host "Du lieu thu: $raDuLieu (ky vong o ky_vong.json)"
 
-    # ---- 4. Chứng chỉ + tài khoản Trino riêng của stack thử ----
-    $trinoFolder = Join-Path $ThuMuc 'infrastructure\trino'
-    $authFolder = Join-Path $trinoFolder '.auth'
-    New-Item -ItemType Directory -Force $authFolder | Out-Null
-    $authMount = "type=bind,source=$authFolder,target=/work"
-    $scriptMount = "type=bind,source=$trinoFolder\init-auth.sh,target=/init-auth.sh,readonly"
-    # Không truyền tên tài khoản -> chỉ tạo chứng chỉ, trino.env, password.db rỗng
-    docker run --rm --user 1000:1000 --mount $authMount --mount $scriptMount --entrypoint sh httpd:2.4.71 /init-auth.sh
-    if ($LASTEXITCODE -ne 0) { throw 'init-auth.sh that bai' }
-    $env_ = @{}
-    Get-Content (Join-Path $ThuMuc '.env') | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object {
-        $ten, $giaTri = $_ -split '=', 2; $env_[$ten] = $giaTri
-    }
-    $taiKhoan = @{ hocvien = 'TRINO_HOCVIEN_PASSWORD'; superset_service = 'TRINO_SUPERSET_PASSWORD'; airflow_service = 'TRINO_AIRFLOW_PASSWORD' }
-    foreach ($ten in $taiKhoan.Keys) {
-        # KHÔNG pipe mật khẩu từ PowerShell vào docker: PowerShell 5.1 chèn thêm BOM + "\r\n"
-        # vào stdin -> mật khẩu lưu sai, Trino báo 401 Invalid credentials.
-        # Cách đúng: đặt biến môi trường MAT_KHAU, "-e MAT_KHAU" chỉ nêu TÊN biến (giá trị không
-        # nằm trên dòng lệnh), rồi printf bên trong container đưa vào htpasswd -i.
-        $env:MAT_KHAU = $env_[$taiKhoan[$ten]]
-        docker run --rm -e MAT_KHAU --user 1000:1000 --mount $authMount httpd:2.4.71 sh -c "printf '%s' `"`$MAT_KHAU`" | htpasswd -i -B -C 10 /work/files/password.db $ten"
-        $maThoat = $LASTEXITCODE
-        Remove-Item Env:\MAT_KHAU
-        if ($maThoat -ne 0) { throw "tao tai khoan Trino $ten that bai" }
-    }
+    # Chứng chỉ + tài khoản Trino: service trino-auth-init tự tạo khi "bat", mật khẩu lấy từ .env ở trên
     Write-Host 'Xong buoc chuan bi. Tiep theo: dung stack chinh roi chay "stack_thu.ps1 bat".'
 }
 
@@ -123,8 +96,7 @@ elseif ($Lenh -eq 'bat') {
     Pop-Location
     if ($ten -ne $TenProject) { throw "Ten project la '$ten', khong phai '$TenProject'. Kiem tra COMPOSE_PROJECT_NAME trong $ThuMuc\.env" }
     Invoke-ComposeThu @('up', '-d', '--build')
-    Write-Host 'Stack thu da bat. Cho healthy roi chay:'
-    Write-Host "  python infrastructure\scripts\dang_ky_trino_superset.py --env-file .env      (trong $ThuMuc)"
+    Write-Host 'Stack thu da bat (ket noi Superset -> Trino do superset-init tu tao). Cho healthy roi chay:'
     Write-Host "  python infrastructure\scripts\platform_check.py --project $TenProject --env-file .env"
 }
 

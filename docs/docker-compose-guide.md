@@ -101,7 +101,8 @@ Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfil
 - `DATABASE_*`: các biến mà image Superset dùng để tự sinh connection string tới Postgres (DB `superset`) cho metadata của chính Superset — khác với các connection mà người dùng sẽ khai báo trong UI để Superset query dữ liệu qua Trino.
 - **Quan trọng**: `SUPERSET_DB_PASSWORD` (giá trị gán cho `DATABASE_PASSWORD`) **không được chứa ký tự URL-reserved** (`@ : / ? #`...). Khác với Airflow, lỗi này không vá được bằng cách custom `superset_config.py` — Alembic (công cụ migrate của Superset) tự ghép lại connection string ở bước `db upgrade` theo cách riêng, không đi qua config override của mình, nên vẫn vỡ URI dù đã override đúng ở file config. Giải pháp triệt để là chọn password không có ký tự đặc biệt cho riêng biến này.
 - `superset_config.py`: mount `./infrastructure/superset` vào `/app/pythonpath` (đã nằm trong `PYTHONPATH` của image) nên Superset tự nạp file này, không cần biến `SUPERSET_CONFIG_PATH`. File chứa các override cấu hình nâng cao (secret key, feature flag...).
-- Cả hai cùng dùng named volume `superset_home` để giữ lại các dữ liệu runtime Superset tự sinh ra (cache, asset...).
+- Không dùng named volume cho Superset: mọi dữ liệu (dashboard, query đã lưu, kết nối) nằm trong Postgres. Volume `superset_home` cũ chỉ chứa cache pip nên đã bỏ ngày 09/12/2026.
+- `superset-init` còn chạy `dang_ky_trino.py` để tự tạo kết nối `Trino - Iceberg` (tài khoản `superset_service`, mật khẩu `TRINO_SUPERSET_PASSWORD`).
 
 ### 2.9. Mailpit và Superset Reports
 

@@ -221,8 +221,6 @@ flowchart TB
     V1[("oracle_data")] --- ORA
     V2[("minio_data")] --- MINIO
     V3[("postgres_data")] --- PG
-    V4[("superset_home")] --- SU
-    V5[("airflow_ivy<br/>cache thư viện Spark")] --- AS
     B1[/"Thư mục CSV của host<br/>mount chỉ-đọc"/] --- AS
     B1 --- SW
     B2[/"Log Airflow ra host"/] --- AS
@@ -238,11 +236,12 @@ flowchart TB
 | iceberg-rest | Iceberg REST Catalog 1.6 | Dài hạn | Backend JDBC tới PostgreSQL; warehouse `s3://warehouse/`; truy cập S3 kiểu path-style |
 | spark-master | Spark 3.5.5 + Python 3.12 (image tự build) | Dài hạn | Master của cụm standalone |
 | spark-worker | Như trên | Dài hạn | 2 core, 2 GB; tự dọn thư mục ứng dụng cũ hơn 1 ngày; mount thư mục CSV chỉ-đọc |
+| trino-auth-init | httpd 2.4 (có `htpasswd`, `openssl`) | Chạy một lần | Tạo chứng chỉ HTTPS, shared secret và 3 tài khoản Trino từ `.env` |
 | trino | Trino 455 | Dài hạn | Một node vừa là coordinator vừa là worker; heap 1,5 GB; giới hạn bộ nhớ truy vấn 1 GB (900 MB/node) |
 | airflow-init | Airflow 2.9.3 + JDK 17 + PySpark (image tự build) | Chạy một lần | Migrate metadata DB, tạo pool `spark` 1 slot, tạo tài khoản admin |
 | airflow-webserver | Như trên | Dài hạn | Giao diện quản trị; 2 worker web |
 | airflow-scheduler | Như trên | Dài hạn | Lập lịch và chạy task (LocalExecutor); nơi chạy Spark driver |
-| superset-init | Superset 3.1 + driver Trino (image tự build) | Chạy một lần | Migrate metadata DB, tạo admin, khởi tạo vai trò mặc định |
+| superset-init | Superset 3.1 + driver Trino (image tự build) | Chạy một lần | Migrate metadata DB, tạo admin, khởi tạo vai trò mặc định, tạo kết nối `Trino - Iceberg` |
 | superset | Như trên | Dài hạn | Giao diện SQL Lab |
 | superset-worker / superset-beat | Như trên | Dài hạn | Celery worker và bộ lập lịch cho alert/report |
 | redis | Redis 7.4 | Dài hạn | Broker và result backend cho Celery |
@@ -259,6 +258,8 @@ flowchart LR
     MINIO["minio<br/>(mc ready)"] --> REST
     REST -->|"healthy"| AS
     REST -->|"healthy"| TR["trino"]
+    TA["trino-auth-init"] -->|"hoàn tất thành công"| TR
+    TA --> SI
     PG --> SI["superset-init"] --> SU["superset"]
     SU -->|"healthy"| SWK["superset-worker"]
     RD["redis (ping)"] --> SWK
@@ -273,7 +274,7 @@ Scheduler và Trino chỉ khởi động khi catalog đã trả lời được, 
 - Mỗi task Airflow gọi `spark-submit` ở **client deploy mode**: Spark driver là một tiến trình con trong container scheduler (do LocalExecutor chạy task ngay trong scheduler), executor chạy trên spark-worker.
 - Hệ quả thiết kế: image Airflow phải có JVM 17 và PySpark cùng phiên bản với cụm; Python của driver và executor phải cùng phiên bản minor (3.12), nên image Spark được build thêm Python 3.12.
 - Cấu hình phía client (Iceberg extension, catalog REST, S3FileIO, thư viện Oracle JDBC) được nạp từ tệp cấu hình mặc định của Spark mount vào container Airflow; executor nhận cấu hình từ driver.
-- Thư viện Iceberg runtime, Iceberg AWS bundle và Oracle JDBC được tải từ Maven ở lần chạy đầu rồi lưu trong volume cache, nên lần đầu cần truy cập Internet.
+- Thư viện Iceberg runtime, Iceberg AWS bundle và Oracle JDBC được tải sẵn vào image Airflow lúc build (`/opt/spark-jars`, có kiểm SHA-256) và nạp bằng `spark.jars`; lúc chạy job không cần Internet.
 - File CSV được đọc từ đường dẫn cục bộ: driver liệt kê và lọc file, executor đọc nội dung. Vì vậy thư mục CSV được mount cùng đường dẫn vào cả container Airflow và spark-worker. Nguồn CSV vì thế gắn với filesystem của máy chủ, không phải object storage.
 - Pool `spark` có 1 slot: mọi job Spark của mọi pipeline chạy tuần tự vì worker chỉ có 2 core và 2 GB.
 
@@ -284,8 +285,6 @@ Scheduler và Trino chỉ khởi động khi catalog đã trả lời được, 
 | minio_data | Toàn bộ data file và metadata của các bảng Lakehouse | Mất dữ liệu Lakehouse |
 | postgres_data | Metadata Airflow, Superset và **danh mục bảng Iceberg** | Mất lịch sử chạy, cấu hình Superset, và catalog không còn biết bảng nào tồn tại dù file vẫn nằm trên MinIO |
 | oracle_data | Dữ liệu hệ nguồn mẫu | Mất dữ liệu nguồn |
-| superset_home | Dữ liệu runtime của Superset | Mất cache và tài nguyên runtime |
-| airflow_ivy | Cache thư viện Spark | Tải lại thư viện ở lần chạy sau |
 
 Danh mục bảng (PostgreSQL) và dữ liệu bảng (MinIO) nằm ở hai volume khác nhau, nên mọi phương án sao lưu phải chụp cả hai một cách nhất quán. Hệ thống chưa có cơ chế sao lưu tự động cho các volume này (§10.6).
 

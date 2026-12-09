@@ -28,7 +28,7 @@ Các biến sau được khai báo/được tham chiếu trong cấu hình. Tên
 
 - Airflow: `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_DB_PASSWORD`, `TRINO_AIRFLOW_PASSWORD`, `AIRFLOW__WEBSERVER__SECRET_KEY`, `AIRFLOW__CORE__FERNET_KEY`.
 - Superset: `SUPERSET_ADMIN_USER`, `SUPERSET_ADMIN_PASSWORD`, `SUPERSET_DB_PASSWORD`, `SUPERSET_SECRET_KEY`.
-- Trino: tài khoản trong `password.db` (hash bcrypt); shared secret nội bộ trong `trino.env`.
+- Trino: tài khoản trong `password.db` (hash bcrypt); shared secret nội bộ trong `files/shared_secret` (cả hai do service `trino-auth-init` tạo từ `.env`).
 - Oracle: `ORACLE_APP_USER`, `ORACLE_APP_USER_PASSWORD`, `ORACLE_PASSWORD`.
 - PostgreSQL: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `ICEBERG_CATALOG_DB_PASSWORD`.
 - MinIO: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `MINIO_APP_ACCESS_KEY`, `MINIO_APP_SECRET_KEY`.

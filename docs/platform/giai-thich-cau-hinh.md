@@ -43,7 +43,7 @@ Danh sách file:
 | Khoá | Để làm gì / vì sao | Rollback |
 |---|---|---|
 | `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD` | Lấy chuỗi kết nối DB từ `render_db_conn.py`, để mật khẩu có ký tự đặc biệt vẫn ghép đúng (mục 9) | |
-| `AIRFLOW__CORE__FERNET_KEY` | **Bắt buộc.** Thiếu key thì Airflow lưu mật khẩu Connection/Variable dạng rõ trong Postgres. Sinh key: `docs/dung-may-moi.md` bước 4. Đổi key: đặt `moi,cu` rồi chạy `airflow rotate-fernet-key` | |
+| `AIRFLOW__CORE__FERNET_KEY` | **Bắt buộc.** Thiếu key thì Airflow lưu mật khẩu Connection/Variable dạng rõ trong Postgres. `.env.example` có sẵn key lab; sinh key mới: mục 3. Đổi key: đặt `moi,cu` rồi chạy `airflow rotate-fernet-key` | |
 | `AIRFLOW_CONN_SMTP_DEFAULT` | Connection `smtp_default` trỏ tới Mailpit. Thiếu nó, Airflow 2.9 đọc `[smtp] smtp_user/smtp_password` và in `section/key [smtp/smtp_user] not found` kèm `RemovedInAirflow3Warning` (Airflow 3 bỏ cách này). Login/mật khẩu ở đây **không phải bí mật**: Mailpit nhận mọi tài khoản. Muốn gửi qua SMTP thật (Gmail…), đặt `AIRFLOW_ALERT_SMTP_CONN_ID` sang connection riêng (mục 3) | Xoá dòng này và 2 biến `MP_SMTP_AUTH_*` của `mailpit` |
 | `AIRFLOW__WEBSERVER__WORKERS: 2` | Mặc định 4 worker gunicorn tốn khoảng 1,2 GB RAM; 2 là đủ cho lab | |
 | `AIRFLOW__WEBSERVER__WORKER_REFRESH_BATCH_SIZE: "0"` | Mặc định cứ 6000 giây webserver giết worker cũ, tạo worker mới, và mỗi lần gunicorn in `[ERROR] Worker (pid:..) was sent SIGTERM!`. DAG đã được lưu vào DB nên webserver không cần nạp lại code. `0` = tắt (theo `config.yml` của Airflow 2.9.3) | Xoá dòng (về mặc định 1) |
@@ -106,10 +106,18 @@ Danh sách file:
 - **Healthcheck:** như `iceberg-rest`, gọi `GET /` của Web UI qua `bash /dev/tcp`.
 - **Worker `--cores 2 --memory 2G`**, `SPARK_WORKER_OPTS` dọn thư mục app cũ sau 1 ngày.
 
+### `trino-auth-init`
+
+- Chạy 1 lần trước `trino`, `superset-init`, `airflow-webserver`, `airflow-scheduler`: chạy `init-auth.sh` để tạo chứng chỉ, shared secret và 3 tài khoản Trino từ `TRINO_*_PASSWORD` trong `.env`. Nhờ vậy clone về chỉ cần copy `.env` rồi `up`.
+- **Image `httpd:2.4.71`:** có sẵn `htpasswd` (băm bcrypt) và `openssl`.
+- **Chạy bằng root:** trên Linux, Docker tự tạo thư mục `.auth` thuộc root, user khác không ghi được. Cuối script `chown` về `1000:1000` (user `trino`).
+- **`network_mode: none`:** không cần mạng.
+- Rollback: xoá service này và các `depends_on` tới nó, rồi tạo `.auth` bằng tay theo commit trước.
+
 ### `trino`
 
 - **`mem_limit: 1536m`:** heap Java 1 GB (`jvm.config`) cộng khoảng 0,5 GB ngoài heap.
-- **`env_file` với `required: false`:** `trino.env` (shared secret) chỉ có sau khi chạy `init-auth.sh`. Để `required: false` thì lệnh Compose cho các service khác vẫn chạy khi chưa khởi tạo Trino.
+- **`entrypoint`:** đọc `/run/trino-auth/shared_secret` vào biến `TRINO_INTERNAL_SHARED_SECRET` rồi chạy `run-trino` (lệnh gốc của image). Không dùng `env_file` vì Compose đọc `env_file` ngay lúc nạp project, khi `trino-auth-init` chưa kịp tạo file. Rollback: xoá `entrypoint`, thêm lại `env_file: .auth/trino.env`.
 - **`environment`:** catalog `iceberg` và `oracle` đọc khoá qua `${ENV:...}` trong `etc/catalog/*.properties`.
 - **Healthcheck:** dùng sẵn `HEALTHCHECK` của image `trinodb/trino` (gọi `/v1/info` qua HTTP 8080 nội bộ).
 - **Mạng `bi_net`:** cửa duy nhất để Superset đọc dữ liệu (HTTPS 8443, tài khoản `superset_service`).
@@ -210,7 +218,7 @@ Copy thành `.env` rồi điền giá trị thật. `.env` không được commi
 | `MINIO_APP_ACCESS_KEY`, `MINIO_APP_SECRET_KEY` | User ứng dụng (Spark, Trino, REST catalog), chỉ có quyền trên bucket của `MINIO_APP_BUCKETS`; `minio-init` tự tạo | Secret key tối thiểu 8 ký tự |
 | `MINIO_APP_BUCKETS` | Bucket user ứng dụng được đọc/ghi, cách nhau dấu phẩy | Phải gồm bucket của `CATALOG_WAREHOUSE` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | Tài khoản quản trị Postgres | |
-| `POSTGRES_HOST_PORT` | Cổng Postgres trên máy | Đổi sang `5433` nếu máy đã có Postgres chiếm 5432 |
+| `POSTGRES_HOST_PORT` | Cổng Postgres trên máy | Mặc định `5433`, để không đụng PostgreSQL cài sẵn trên Windows (5432) |
 | `AIRFLOW_DB_PASSWORD` | Mật khẩu user DB `airflow` | Được phép có ký tự đặc biệt (`render_db_conn.py` mã hoá) |
 | `SUPERSET_DB_PASSWORD` | Mật khẩu user DB `superset` | **Không** chứa `@ : / ? #`: Superset/Alembic tự ghép lại URI ở nhiều chỗ |
 | `ICEBERG_CATALOG_DB_PASSWORD` | Mật khẩu user DB `iceberg` (catalog) | |
@@ -219,12 +227,16 @@ Copy thành `.env` rồi điền giá trị thật. `.env` không được commi
 | `AIRFLOW__WEBSERVER__SECRET_KEY` | Khoá ký session web Airflow | |
 | `AIRFLOW_ALERT_EMAIL_TO` | Hộp thư nhận email DAG thành công/thất bại | Mặc định gửi vào Mailpit (http://localhost:8025) |
 | `AIRFLOW__CORE__FERNET_KEY` | **Bắt buộc.** Khoá mã hoá mật khẩu Connection/Variable trong DB Airflow; để trống thì `docker compose` báo lỗi | DB cũ đã có dữ liệu mã hoá: giữ đúng khoá cũ |
-| `TRINO_AIRFLOW_PASSWORD` | Mật khẩu `airflow_service` (tạo bằng `init-auth.sh`, `docs/xac-thuc-trino.md`); cấp cho DAG/script qua Connection `trino_default` | **Không** chứa `"` hoặc `\` (nằm trong JSON) |
+| `TRINO_HOCVIEN_PASSWORD` | Mật khẩu tài khoản Trino `hocvien` (người dùng tự gõ SQL) | Chỉ dùng ở lần `up` đầu; đổi sau đó: `docs/xac-thuc-trino.md` mục 7 |
+| `TRINO_SUPERSET_PASSWORD` | Mật khẩu `superset_service`; `superset-init` ghi vào kết nối `Trino - Iceberg` | Như trên |
+| `TRINO_AIRFLOW_PASSWORD` | Mật khẩu `airflow_service`; cấp cho DAG/script qua Connection `trino_default` | Như trên. **Không** chứa `"` hoặc `\` (nằm trong JSON) |
 | `REDIS_PASSWORD` | Mật khẩu broker Celery (service `redis` = Valkey) | **Không** chứa `"` hoặc `\` (nằm trong file cấu hình Valkey) |
 | `SUPERSET_ADMIN_USER`, `SUPERSET_ADMIN_PASSWORD` | Tài khoản admin Superset | |
 | `SUPERSET_SECRET_KEY` | Khoá ký session Superset | |
 
-**Sinh `AIRFLOW__CORE__FERNET_KEY`:** dùng lệnh PowerShell ở `docs/dung-may-moi.md` bước 4, hoặc:
+**Giá trị lab sẵn trong `.env.example`:** mọi mật khẩu và Fernet key đều có sẵn để clone về là chạy được. Chúng công khai trên Git nên chỉ dùng cho lab (mọi cổng chỉ mở trên `127.0.0.1`). Dùng ở nơi khác thì đổi hết **trước lần `up` đầu**. Stack thử (`stack_thu.ps1`) tự thay mọi mật khẩu và khoá bằng giá trị ngẫu nhiên.
+
+**Sinh `AIRFLOW__CORE__FERNET_KEY` mới:**
 
 ```bash
 python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
@@ -310,7 +322,7 @@ Cách cũ này cần thêm lại cache Ivy (đã bỏ ngày 09/12/2026 vì khôn
 
 - **HTTP 8080** chỉ dùng nội bộ: discovery cục bộ và healthcheck của image.
 - **HTTPS 8443 + `PASSWORD`:** client kết nối qua HTTPS và xác thực bằng mật khẩu. `allow-insecure-over-http=false` chặn đăng nhập qua HTTP.
-- **`internal-communication.shared-secret`:** đọc từ `trino.env` (do `init-auth.sh` sinh).
+- **`internal-communication.shared-secret`:** đọc từ biến môi trường; `entrypoint` của service `trino` nạp biến này từ `.auth/files/shared_secret` (do `init-auth.sh` sinh).
 - **`query.max-memory=640MB`:** bộ nhớ cho một câu truy vấn. Heap Java 1 GB, Trino giữ khoảng 30% heap cho việc khác. Dữ liệu lab: `fact_sales` khoảng 550 nghìn dòng, các câu GROUP BY/JOIN cần dưới 200 MB.
 
 ### `etc/jvm.config`
@@ -329,11 +341,12 @@ Cách cũ này cần thêm lại cache Ivy (đã bỏ ngày 09/12/2026 vì khôn
 
 ### `init-auth.sh`
 
-Tạo file xác thực trong `infrastructure/trino/.auth/` (không commit). Cách chạy: `docs/xac-thuc-trino.md`.
-- Sinh `trino.env` (shared secret nội bộ) nếu chưa có.
-- Sinh CA và chứng chỉ server (`localhost`, `trino`). Khoá ký CA và file trung gian chỉ nằm trong thư mục tạm, không ra thư mục mount.
-- Chép **chỉ chứng chỉ CA công khai** sang `.auth/public/` cho container khác (Airflow) dùng. `umask 077` ở đầu script làm `public/` thành 700, khiến Airflow (uid 50000) không đọc được CA. Vì vậy `public/` được mở 755 (chỉ chứa CA công khai); khoá riêng vẫn ở `files/` (700).
-- Tạo `password.db` nếu chưa có và **giữ hash cũ**: tài khoản đã có thì bỏ qua, chỉ hỏi mật khẩu cho tài khoản mới.
+Chạy trong service `trino-auth-init` mỗi lần `up`. Tạo file xác thực trong `infrastructure/trino/.auth/` (không commit). Mỗi phần chỉ làm khi chưa có, nên chạy lại nhiều lần vẫn an toàn.
+- Sinh `files/shared_secret` (khoá nội bộ của Trino). `trino.env` của bản cũ không còn được dùng.
+- Sinh CA và chứng chỉ server (`localhost`, `trino`) khi chưa có `files/tls/trino.pem`. Ký xong thì xoá khoá ký CA và các file trung gian, chỉ giữ `ca.crt` và `trino.pem`.
+- Chép **chỉ chứng chỉ CA công khai** sang `.auth/public/` cho container khác (Airflow, Superset) dùng. `umask 077` ở đầu script làm thư mục mới thành 700, khiến Airflow (uid 50000) không đọc được CA. Vì vậy `public/` được mở 755 (chỉ chứa CA công khai); khoá riêng vẫn ở `files/` (700).
+- Tạo 3 tài khoản trong `password.db` bằng `htpasswd -i` (đọc mật khẩu từ stdin, không lộ trên dòng lệnh). Tài khoản đã có thì **giữ hash cũ**, bỏ qua.
+- `chown -R 1000:1000 files`: trả quyền cho user `trino`.
 
 ---
 
@@ -401,6 +414,10 @@ Chạy một lần khi volume Postgres còn trống. Tạo user và database (n�
 - **`RATELIMIT_STORAGE_URI`:** bộ đếm giới hạn tần suất đăng nhập (flask-limiter) lưu trên Valkey DB 2 thay vì RAM từng tiến trình. Hết cảnh báo `Using the in-memory storage for tracking rate limits`, các worker dùng chung một bộ đếm. Rollback: xoá dòng.
 - **`DBS_AVAILABLE_DENYLIST`:** không cho tạo kết nối Google Sheets (kết nối ra Internet, dự án không dùng). Driver `gsheets` vẫn nạp được (nhờ `google-auth` trong Dockerfile) để Superset không cảnh báo khi liệt kê driver. Rollback: xoá dòng.
 - **`SMTP_*`:** gửi mail qua Mailpit nội bộ.
+
+### `infrastructure/superset/dang_ky_trino.py`
+
+Chạy ở cuối `superset-init`. Mở app Superset, nếu chưa có kết nối tên `Trino - Iceberg` thì tạo: URI `trino://superset_service@trino:8443/iceberg`, CA lấy từ `/trino-ca/ca.crt`, mật khẩu `TRINO_SUPERSET_PASSWORD` đặt trong `encrypted_extra` (Superset tự mã hoá), bật Expose in SQL Lab. Đã có thì bỏ qua. Thay cho script cũ `infrastructure/scripts/dang_ky_trino_superset.py` (chạy trên máy host). Rollback: xoá dòng `python /app/pythonpath/dang_ky_trino.py` trong `superset-init` rồi tạo kết nối bằng tay trên giao diện.
 
 ### `infrastructure/airflow/config/render_db_conn.py`
 

@@ -24,15 +24,15 @@ Cổng thử: Airflow http://localhost:18083 · Superset http://localhost:18088 
 # 0. Máy 12 GB (WSL 8 GB) không đủ RAM chạy 2 stack -> dừng stack chính (dữ liệu giữ nguyên)
 docker compose stop
 
-# 1. Chuẩn bị: worktree + .env thử + dữ liệu giả + chứng chỉ/tài khoản Trino
+# 1. Chuẩn bị: worktree + .env thử (mật khẩu ngẫu nhiên) + dữ liệu giả
 .\infrastructure\scripts\stack_thu.ps1 chuan-bi -Commit <ma-commit-ban-giao>
 
-# 2. Bật (build + 19 service). Script tự chặn nếu tên project không phải lakehouse_test
+# 2. Bật (build + 20 service). trino-auth-init tự tạo chứng chỉ/tài khoản Trino,
+#    superset-init tự nối Superset với Trino. Script tự chặn nếu tên project không phải lakehouse_test
 .\infrastructure\scripts\stack_thu.ps1 bat
 
-# 3. Trong C:\repo\Project_DE_test: đăng ký Trino cho Superset, rồi nghiệm thu chỉ-đọc
+# 3. Trong C:\repo\Project_DE_test: nghiệm thu chỉ-đọc
 cd C:\repo\Project_DE_test
-python infrastructure\scripts\dang_ky_trino_superset.py --env-file .env
 python infrastructure\scripts\platform_check.py --project lakehouse_test --env-file .env
 
 # 4. Chạy pipeline (xem docs/dung-may-moi.md bước 10, nhưng ở cổng 18083), đối soát với
