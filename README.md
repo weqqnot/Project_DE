@@ -4,6 +4,8 @@ Airflow điều phối, Spark xử lý, Iceberg quản lý bảng, MinIO giữ t
 
 Nếu dựng từ đầu, mở [hướng dẫn dựng và nghiệm thu trên Windows](docs/dung-may-moi.md). Mỗi bước có kết quả để đối chiếu.
 
+Muốn biết mỗi service để làm gì và đáp ứng hạng mục nào của đề bài, đọc [bản đồ hạ tầng](docs/platform/ban-do-ha-tang.md).
+
 ```mermaid
 flowchart LR
     Source[Oracle và CSV] --> Spark
@@ -46,9 +48,9 @@ docker compose config --quiet
 docker compose up -d --build oracle-db spark-worker trino airflow-scheduler airflow-webserver superset mailpit
 ```
 
-Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải image và thư viện Spark. Cache thư viện được giữ trong volume `airflow_ivy`. Khi stack sẵn sàng, các dịch vụ dài hạn ở trạng thái `Up`, còn `airflow-init` và `superset-init` kết thúc với mã `0`.
+Dừng nếu `config --quiet` báo lỗi. Lần đầu cần tải image và build image Airflow (jar Spark được tải sẵn lúc build). Khi stack sẵn sàng, các dịch vụ dài hạn ở trạng thái `Up`, còn `airflow-init` và `superset-init` kết thúc với mã `0`.
 
-Lệnh trên bật luồng pipeline, SQL Lab và Mailpit. Nếu cần lịch báo cáo định kỳ, làm theo mục Superset Reports trong [hướng dẫn Windows](docs/dung-may-moi.md#9-bật-superset-reports-nếu-demo-có-báo-cáo-định-kỳ).
+Lệnh trên bật luồng pipeline, SQL Lab và Mailpit. Nếu cần lịch báo cáo định kỳ, làm theo mục Superset Reports trong [hướng dẫn Windows](docs/dung-may-moi.md#phụ-lục-b-báo-cáo-định-kỳ-của-superset).
 
 ```powershell
 docker compose ps -a

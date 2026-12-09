@@ -47,19 +47,8 @@ with DAG(
     for tbl in TABLES:
         oracle_tasks[tbl] >> csv_tasks[tbl]
 
-    # Ưu tiên thứ tự chạy từ trên xuống trong pool="spark" (customers -> products -> stores -> sales)
-    priorities = {"customers": 4, "products": 3, "stores": 2, "sales": 1}
-    for tbl, prio in priorities.items():
-        oracle_tasks[tbl].priority_weight = prio
-        csv_tasks[tbl].priority_weight = prio
-
-    # 3 bảng master (customers, products, stores) phải xong trước rồi mới chạy sales
-    # Dùng trigger_rule="none_failed" cho oracle.sales để:
-    #   - Nếu master SKIPPED (không có data mới) -> sales vẫn chạy
-    #   - Nếu master FAILED -> sales dừng (UPSTREAM_FAILED)
-    oracle_tasks["sales"].trigger_rule = "none_failed"
-    [csv_tasks["customers"], csv_tasks["products"], csv_tasks["stores"]] >> oracle_tasks["sales"]
-
-    # Báo tầng Bronze đã xong qua Dataset `lakehouse://bronze` (hiện trên UI & Datasets)
+    # Báo tầng Bronze đã xong qua Dataset `lakehouse://bronze` (hiện trên UI & Datasets).
+    # `done` nối sau cả task Oracle: CSV chạy cả khi Oracle lỗi (all_done), nên nếu chỉ nối sau CSV
+    # thì DAG vẫn success và che mất lỗi Oracle. Oracle Skipped (không có dữ liệu mới) vẫn qua (none_failed).
     done = done_task("bronze")
-    csv_tasks["sales"] >> done
+    [*oracle_tasks.values(), *csv_tasks.values()] >> done

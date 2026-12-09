@@ -115,7 +115,7 @@ SELECT
     COALESCE(SUM(valid_records), 0) AS valid_records,
     COALESCE(SUM(rejected_records), 0) AS rejected_records,
     ROUND(
-        100.0 * COALESCE(SUM(valid_records), 0)
+        100.0E0 * COALESCE(SUM(valid_records), 0)
         / NULLIF(SUM(total_records), 0),
         2
     ) AS dq_pass_rate_pct,

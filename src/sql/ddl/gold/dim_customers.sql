@@ -12,7 +12,6 @@ CREATE TABLE IF NOT EXISTS {table} (
     birthday         DATE               COMMENT 'Ngay sinh (PII)',
     age              INT                COMMENT 'BR-13: tuoi tinh theo ngay chay Gold',
     age_group        STRING    NOT NULL COMMENT 'BR-13: <25 | 25-34 | 35-44 | 45-54 | 55-64 | 65+ | Unknown',
-    customer_segment STRING    NOT NULL COMMENT 'BR-12: REGISTERED_ONLY | ONE_TIME | REPEAT | VIP',
     is_deleted       BOOLEAN   NOT NULL COMMENT 'Co xoa mem tu Silver (giu dong de bao toan FK tu fact)',
     _source_system   STRING    NOT NULL COMMENT 'He thong nguon: oracle | csv',
     _gold_loaded_at  TIMESTAMP NOT NULL COMMENT 'Thoi diem build tang Gold (SCD1)'

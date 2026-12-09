@@ -1,10 +1,4 @@
-"""Cấu hình log dùng chung cho pipeline.
-
-Mỗi dòng log có dạng:
-    [2026-12-05 08:00:00] [INFO] [silver_runner] [batch=manual__2026-12-05] Nội dung
-
-`batch` là mã lần chạy (Airflow run_id). Job gán sau khi biết mã: logger.extra["batch_id"] = ctx.batch_code
-"""
+"""Cấu hình log"""
 
 import logging
 import sys

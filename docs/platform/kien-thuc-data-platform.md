@@ -96,8 +96,7 @@ flowchart LR
     TRINO[Trino<br/>SQL] -- đọc mục lục --> CAT
     TRINO -- đọc file --> MINIO
     SUP[Superset<br/>SQL Lab] --> TRINO
-    REP[DAG daily_report] --> PROXY[trino-proxy] --> TRINO
-    REP --> MAIL[Mailpit<br/>email]
+    SUP -- báo cáo email --> MAIL[Mailpit<br/>email]
 ```
 
 ### 1.5. Ba vai trò trong nhóm
@@ -114,7 +113,7 @@ Nguyên tắc: Platform **không sửa code DE/DO**; hạ tầng phải chạy �
 
 ## Phần 2 – Thành phần chức năng theo 8 lớp
 
-Hệ thống có **20 service** (chương trình chạy trong container), chia theo chức năng:
+Hệ thống có **19 service** (chương trình chạy trong container), chia theo chức năng:
 
 | Lớp | Câu hỏi lớp đó trả lời | Service | Công nghệ | Cổng mở trên máy (`127.0.0.1`) |
 |---|---|---|---|---|
@@ -123,7 +122,7 @@ Hệ thống có **20 service** (chương trình chạy trong container), chia t
 | 3. Catalog | Bảng X gồm những file nào? | `iceberg-rest` + `postgres` | Iceberg REST + PostgreSQL 16 | Postgres 5432; REST **không mở** |
 | 4. Xử lý | Ai biến đổi dữ liệu? | `spark-master`, `spark-worker` | Apache Spark 3.5.5 | 8080, 8081 (giao diện) |
 | 5. Điều phối | Ai ra lệnh chạy, theo thứ tự nào? | `airflow-scheduler`, `airflow-webserver` | Apache Airflow 2.9.3 | 8083 |
-| 6. Truy vấn | Ai trả lời câu SQL? | `trino`, `trino-proxy` | Trino 455, nginx | 8082 (HTTPS); proxy **không mở** |
+| 6. Truy vấn | Ai trả lời câu SQL? | `trino` | Trino 455 | 8082 (HTTPS) |
 | 7. Khai thác | Người dùng xem dữ liệu ở đâu? | `superset`, `superset-worker`, `superset-beat`, `redis` | Superset 3.1, Celery, Valkey | 8088 |
 | 8. Vận hành và phụ trợ | Ai lo sao lưu, khởi tạo, gửi mail? | `pg-backup`, `mailpit`, `minio-init`, `airflow-init`, `superset-init`, `airflow-log-cleanup` | PostgreSQL tools, Mailpit, script shell | 8025 (Mailpit) |
 
@@ -262,19 +261,12 @@ Mỗi công nghệ được trả lời theo cùng 7 câu: **(1) Là gì · (2) 
    - `rules.json`: phân quyền.
    - `jvm.config`: heap.
 
-### 3.9. trino-proxy (nginx) — cầu nối cho báo cáo
-1. Máy chủ nginx đứng giữa, chuyển tiếp yêu cầu.
-2. DAG `daily_report` của DO gọi Trino bằng HTTP và không có mật khẩu, nhưng Trino chỉ nhận HTTPS kèm mật khẩu. Platform không được sửa DAG của DO, nên đặt proxy làm "phiên dịch".
-3. Lựa chọn khác:
-   - Mở HTTP cho Trino: ai cũng giả danh được, nên không chọn.
-   - Đợi DO sửa DAG: không kịp.
-4. Proxy:
-   - Chỉ ở mạng `lakehouse_net`, chạy không root (uid 101), RAM 64 MB.
-   - Chỉ cho đường `/v1/statement`.
-   - Gọi Trino bằng tài khoản `airflow_service` (chỉ đọc).
-5. DO không phải sửa gì.
-6. Thêm một mắt xích. Gỡ được khi DO chuyển sang Connection HTTPS `trino_default`.
-7. Có `resolver 127.0.0.11`: tự tra lại IP khi Trino được tạo lại (lỗi 502 đã sửa ngày 06/12).
+### 3.9. Lối đọc Trino cho DAG (HTTPS) — thay cho trino-proxy đã gỡ
+1. DAG hoặc script trong Airflow đọc Trino qua HTTPS 8443 bằng Connection `trino_default` (tài khoản `airflow_service`, chỉ đọc).
+2. Trước ngày 07/12 có `trino-proxy` (nginx) làm cầu nối HTTP không mật khẩu cho DAG `daily_report` của DO.
+3. Đã gỡ proxy vì: đề bài không yêu cầu báo cáo email tự động, Superset Alerts & Reports đã làm việc này, và bớt được một đường không mật khẩu.
+4. Mẫu code: `TRINO_TRONG_CONTAINER` trong `infrastructure/scripts/platform_check.py`.
+5. Chi tiết: `van-hanh-platform.md` mục 4.
 
 ### 3.10. Superset + Celery + Valkey — công cụ khai thác
 1. **Superset** là web để viết SQL (SQL Lab), xem dữ liệu và đặt cảnh báo. **Celery** chạy việc nền như gửi cảnh báo theo lịch. **Valkey** là "hàng đợi" giữa Superset và Celery.
@@ -319,7 +311,7 @@ Mỗi công nghệ được trả lời theo cùng 7 câu: **(1) Là gì · (2) 
 | Khái niệm | Ví dụ đời thường | Trong dự án |
 |---|---|---|
 | **Image** | Bản thiết kế + nguyên liệu đóng hộp của một chiếc máy | `trinodb/trino:455`, `lakehouse-spark:3.5.5` (tự build) |
-| **Container** | Một chiếc máy được lắp từ bản thiết kế đó, đang chạy | 20 service |
+| **Container** | Một chiếc máy được lắp từ bản thiết kế đó, đang chạy | 19 service |
 | **Volume** | Ổ cứng gắn ngoài, tháo máy ra vẫn còn dữ liệu | `minio_data`, `postgres_data`, `oracle_data`… |
 | **Network** | Mạng nội bộ riêng giữa các máy | `lakehouse_net`, `bi_net` |
 | **Docker Compose** | Bản vẽ cả nhà máy: máy nào, nối dây ra sao | `docker-compose.yml` |
@@ -350,7 +342,7 @@ flowchart TD
     PG[postgres] --> PGB[pg-backup]
     PG --> REST[iceberg-rest]
     MINIO[minio] --> MINIT[minio-init] --> REST
-    REST --> TRINO[trino] --> PROXY[trino-proxy]
+    REST --> TRINO[trino]
     SM[spark-master] --> SW[spark-worker]
     PG --> AINIT[airflow-init] --> SCH[airflow-scheduler]
     REST --> SCH
@@ -372,8 +364,8 @@ flowchart TD
 7. Lặp lại với `bronze_csv`, rồi `silver_customers`:
    - Silver làm sạch, kiểm chất lượng, và `MERGE` theo khoá (nên chạy lại không nhân đôi).
    - Lỗi giữa chừng thì quay lại snapshot cũ.
-8. Task `done` phát **Dataset** `lakehouse://customers`. Khi đủ cả 3 bảng chủ, Airflow tự chạy `sales_pipeline`, rồi đến `daily_report`.
-9. `daily_report` hỏi **trino-proxy** → **Trino** (HTTPS, `airflow_service`) → Trino đọc mục lục từ iceberg-rest và đọc file từ MinIO → gửi mail qua **Mailpit**.
+8. Task `done` phát **Dataset** `lakehouse://customers`. Khi đủ cả 3 bảng chủ, Airflow tự chạy `sales_pipeline`.
+9. Báo cáo email hằng ngày do **Superset Alerts & Reports** chạy: hỏi **Trino** → Trino đọc mục lục từ iceberg-rest và đọc file từ MinIO → gửi mail qua **Mailpit**.
 10. Người dùng mở **Superset**, viết SQL. Superset gọi Trino bằng `superset_service`, chỉ có quyền đọc.
 
 Thời gian thật (dựng từ đầu, 06/12):
@@ -390,7 +382,6 @@ flowchart LR
         REST[iceberg-rest]
         SPARK[Spark]
         AF[Airflow]
-        PROXY[trino-proxy]
         MAIL[Mailpit]
     end
     subgraph B["bi_net (lớp khai thác)"]
@@ -406,7 +397,7 @@ flowchart LR
 
 - Superset **không** gọi thẳng được MinIO, Oracle, Spark hay catalog. Mọi truy vấn phải qua Trino, nơi có xác thực và phân quyền.
 - Mọi cổng chỉ mở trên `127.0.0.1`: máy khác trong mạng LAN không truy cập được.
-- iceberg-rest, Spark 7077 và `trino-proxy` không mở cổng ra máy.
+- iceberg-rest và Spark 7077 không mở cổng ra máy.
 
 ---
 
@@ -428,8 +419,7 @@ flowchart LR
 | Chạy lại bị nhân đôi dữ liệu | Watermark + `MERGE` theo khoá (đã kiểm: chạy lại, số dòng giữ nguyên) | code DE |
 | Lỗi tạm thời (mạng chập chờn) | Airflow tự thử lại 1 lần sau 5 phút | `dag_common.py` |
 | Hai job Spark tranh RAM | Pool `spark` 1 slot | Airflow |
-| Trino đổi IP làm báo cáo lỗi | Proxy tự tra lại DNS | `trino-proxy` |
-| Không biết hệ thống có ổn không | `platform_check.py` kiểm 10 mục bằng một lệnh | `infrastructure/scripts/` |
+| Không biết hệ thống có ổn không | `platform_check.py` kiểm 13 mục (chỉ đọc) bằng một lệnh | `infrastructure/scripts/` |
 
 ### 5.2. Điểm lỗi đơn (SPOF) — điểm yếu thật của mô hình 1 máy
 
@@ -450,12 +440,12 @@ flowchart LR
 
 | Lớp | Đã làm | Tác dụng |
 |---|---|---|
-| **1. Mạng** | Cổng chỉ mở trên `127.0.0.1`; tách 2 mạng `lakehouse_net` / `bi_net`; catalog, Spark và proxy không mở cổng | Người ngoài không chạm tới; Superset không vòng qua Trino được |
+| **1. Mạng** | Cổng chỉ mở trên `127.0.0.1`; tách 2 mạng `lakehouse_net` / `bi_net`; catalog và Spark 7077 không mở cổng | Người ngoài không chạm tới; Superset không vòng qua Trino được |
 | **2. Xác thực** (bạn là ai?) | Trino HTTPS + mật khẩu (mật khẩu băm bcrypt trong `password.db`); Valkey có mật khẩu; mỗi DB Postgres có mật khẩu riêng | Phải đăng nhập mới dùng được |
 | **3. Phân quyền** (bạn được làm gì?) | Trino `rules.json`; MinIO policy `lakehouse-rw`; Superset theo vai trò | Xem Phần 7 |
 | **4. Mã hoá** | TLS cho Trino (chứng chỉ còn hạn tới 02/12/2027); Fernet key mã hoá mật khẩu Connection trong DB Airflow | Không ai đọc trộm được trên đường truyền hay trong DB |
 | **5. Secret** | Toàn bộ mật khẩu và khoá nằm trong `.env`, file này **không bao giờ commit** (đã kiểm). Compose báo lỗi ngay nếu thiếu biến bắt buộc | Không lộ lên GitHub |
-| **6. Container** | `trino-proxy` chạy uid 101, Airflow chạy uid 50000 (không phải root); proxy chỉ có 64 MB | Bị chiếm thì thiệt hại nhỏ |
+| **6. Container** | Airflow chạy uid 50000 (không phải root); mỗi container có giới hạn RAM | Bị chiếm thì thiệt hại nhỏ |
 | **7. Chuỗi cung ứng** | Ghim phiên bản image; jar Iceberg/Oracle kiểm **SHA-256** lúc build; không tải thư viện lúc chạy | Không bị "đánh tráo" thư viện |
 
 **Điểm yếu còn lại** (nói thẳng khi vấn đáp; đây là ranh giới lab và production):
@@ -477,7 +467,7 @@ flowchart LR
 | **Postgres** | `airflow` | Chỉ DB `airflow` | Airflow |
 | | `superset` | Chỉ DB `superset` | Superset |
 | | `iceberg` | Chỉ DB `iceberg_catalog_lakehouse` | iceberg-rest |
-| **Trino** (`rules.json`) | `superset_service`, `airflow_service` | `iceberg`: **chỉ đọc**; `oracle`: **không thấy** | Superset, `daily_report` qua proxy |
+| **Trino** (`rules.json`) | `superset_service`, `airflow_service` | `iceberg`: **chỉ đọc**; `oracle`: **không thấy** | Superset; DAG/script qua Connection `trino_default` |
 | | Người dùng khác (DE, quản trị) | `iceberg`: toàn quyền; `oracle`: chỉ đọc | Thao tác thủ công |
 | **Superset** | `Admin` | Toàn quyền | Quản trị |
 | | `DE_Custom`, `Analyst_Custom` | Theo bảng ở `luong-superset-chi-tiet.md` (Analyst không xem `audit` hay dữ liệu cá nhân) | Người dùng |

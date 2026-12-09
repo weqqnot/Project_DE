@@ -9,7 +9,8 @@ from dag_common import DAG_ARGS, bronze_task, done_task, gold_task, silver_task
 
 with DAG(dag_id="stores_pipeline", schedule="@daily", tags=["stores"], doc_md=__doc__, **DAG_ARGS):
     (
-        [bronze_task("stores", "oracle"), bronze_task("stores", "csv")]  # nối tiếp: 2 nguồn ghi chung bảng bronze.stores
+        bronze_task("stores", "oracle")
+        >> bronze_task("stores", "csv")  # nối tiếp: 2 nguồn ghi chung bảng bronze.stores
         >> silver_task("stores")
         >> gold_task("dim_stores")
         >> done_task("stores")

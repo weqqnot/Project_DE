@@ -1,0 +1,95 @@
+# Danh sach canh bao DUOC CHAP NHAN cho infrastructure/scripts/quet_log.py
+# Giai thich day du tung muc (nguyen nhan, tac dong, vi sao khong sua duoc, bang chung):
+#   docs/platform/nghiem-thu/canh-bao-duoc-chap-nhan.md
+#
+# Moi dong: MA | service | regex | loai [| <huong>:<regex dong moc>]
+#   service : ten service compose, nhieu ten cach nhau dau phay; "airflow-task" = log task Airflow;
+#             "airflow-dag-processor" = log xu ly file DAG; "oracle-alert" = file alert_XE.log trong oracle-db
+#   regex   : Python regex, so voi ca su kien (dong dau + cac dong stack trace noi bang " ¦ ")
+#   loai    : chap-nhan  = da giai thich, khong tinh la loi
+#             ban-giao   = thuoc nhom khac (DE/DataOps), da viet ban giao -> VAN tinh la KHONG DAT
+#   huong (tuy chon), chi chap nhan khi co dong moc:
+#     truoc:   trong 1500 dong NGAY SAU su kien (canh bao chi duoc phep luc khoi dong;
+#              Trino in ~1000 dong cau hinh truoc SERVER STARTED)
+#     ke-tiep: trong 3 dong NGAY SAU su kien (vd "Errors in file ...trc" phai di kem dung ma ORA da giai thich)
+#     sau:     trong 10 dong NGAY TRUOC su kien
+#   Trong regex moc, {1} {2}.. = phan khop cua nhom 1, 2.. trong regex chinh.
+# KHONG them dong vao day khi chua tim ra nguyen nhan goc.
+
+# --- Trino ---
+TRINO-01 | trino | WARNING: Using incubator modules: jdk\.incubator\.vector | chap-nhan
+TRINO-02 | trino | WARNING: Unable to attach Serviceability Agent | chap-nhan
+TRINO-03 | trino | io\.trino\.(memory\.RemoteNodeMemory|metadata\.RemoteNodeState)\s+(Memory info|Node state) update request to \S+ has not returned in | chap-nhan | truoc:SERVER STARTED
+
+# --- Spark ---
+SPARK-01 | spark-master,spark-worker,airflow-task | NativeCodeLoader: Unable to load native-hadoop library for your platform | chap-nhan
+SPARK-02 | spark-master | WARN Master: Got status update for unknown executor (app-\d+-\d+)/\d+ | chap-nhan | sau:INFO Master: Removing app {1}$
+SPARK-03 | spark-master,spark-worker | ERROR (Master|Worker): RECEIVED SIGNAL TERM$ | chap-nhan
+
+# --- Iceberg REST ---
+ICE-01 | iceberg-rest | Error processing REST request ¦ org\.apache\.iceberg\.exceptions\.RESTException: Unhandled error: ErrorResponse\(code=404, type=NoSuchViewException | chap-nhan
+ICE-02 | iceberg-rest | Error processing REST request ¦ org\.apache\.iceberg\.exceptions\.RESTException: Unhandled error: ErrorResponse\(code=404, type=(NoSuchNamespaceException|NoSuchTableException) | chap-nhan
+
+# --- Postgres ---
+PG-01 | postgres | WARNING:\s+no usable system locales were found | chap-nhan
+PG-02 | postgres | initdb: warning: enabling "trust" authentication for local connections | chap-nhan
+PG-03 | postgres | ERROR:  relation "(log|connection|ab_user|ab_register_user)" does not exist at character | chap-nhan
+
+# --- Oracle: docker logs ---
+ORA-01 | oracle-db | WARNING: \$ORACLE_PASSWORD has been specified but the database is already initialized | chap-nhan
+ORA-02 | oracle-db | WARNING: If you want to reset the password, please run the resetPassword command | chap-nhan
+ORA-06 | oracle-db | ^redo\. This usually happens following a specific internal error | chap-nhan | sau:^CONTAINER: The following output is now from the alert_XE\.log file:
+
+# --- Oracle: alert log, deadlock noi bo giua 2 tien trinh nen MMON (mz) tren sys.col_usage$ ---
+ORA-03 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_mz\d+_\d+\.trc:$ | chap-nhan | ke-tiep:^(ORA-00060: deadlock detected while waiting for resource|Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_mz\d+_\d+\.trc:)$
+ORA-04 | oracle-alert | ^ORA-00060: deadlock detected while waiting for resource$ | chap-nhan | sau:^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_mz\d+_\d+\.trc:$
+ORA-05 | oracle-alert | ^redo\. This usually happens following a specific internal error | chap-nhan | sau:^ORA-00060: deadlock detected while waiting for resource$
+
+# --- Oracle: alert log, kiem tra "binary co nam tren o mang" hong trong container (parse_df) ---
+ORA-07 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_ora_\d+\.trc:$ | chap-nhan | ke-tiep:^ORA-27167: Attempt to determine if Oracle binary image is stored on remote server failed$
+ORA-08 | oracle-alert | ^ORA-27167: Attempt to determine if Oracle binary image is stored on remote server failed$ | chap-nhan
+ORA-09 | oracle-alert | ^ORA-2730[0-3]: (OS system dependent operation:parse_df failed|OS failure message: No such file or directory|failure occurred at: parse failed|additional information: Filesystem) | chap-nhan | sau:^ORA-27167:
+ORA-10 | oracle-alert | ^Image consistency checking encountered an error, checking disabled$ | chap-nhan
+
+# --- Oracle: alert log, moi lan khoi dong (da go script startdb ngay 09/12) ---
+ORA-11 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/(trace/XE_ora_\d+|incident/incdir_\d+/XE_ora_\d+_i\d+)\.trc(  \(incident=\d+\))?:$ | chap-nhan | ke-tiep:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
+ORA-12 | oracle-alert | ^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\], \[\], \[\] | chap-nhan
+ORA-13 | oracle-alert | ^ORA-27302: failure occurred at: skgpiidcompa$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
+ORA-14 | oracle-alert | ^See Note 411\.1 at My Oracle Support for error and packaging details\.$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
+ORA-15 | oracle-alert | ^WARNING: Oracle dynamic library mismatch detected\. ¦ Libraries of new process does not match libraries which started instance | chap-nhan
+ORA-16 | oracle-alert | ^Warning: Shared server clients will not be able to connect because SHARED_SERVERS is 0$ | chap-nhan
+
+# --- Oracle: oradism khong setuid root trong image gvenzl (da go image dan xuat ngay 09/12) ---
+ORA-20 | oracle-db,oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_(vktm|lgwr)_\d+\.trc(  \(incident=\d+\))?( \(PDBNAME=[^)]+\))?:$ | chap-nhan | ke-tiep:^ORA-00800: soft external error, arguments: \[Set Priority Failed\]
+ORA-21 | oracle-db,oracle-alert | ^ORA-00800: soft external error, arguments: \[Set Priority Failed\] | chap-nhan
+ORA-22 | oracle-db,oracle-alert | ^Error attempting to elevate (VKTM|LGWR)'s priority: no further priority changes will be attempted | chap-nhan
+ORA-23 | oracle-db,oracle-alert | ^Warning: VKTM detected a backward time drift\. | chap-nhan
+
+# --- Oracle: alert log, XE khong co kho ban va (OPatch inventory) ---
+ORA-17 | oracle-alert | ^Unable to obtain current patch information due to error: 20013 | chap-nhan
+ORA-18 | oracle-alert | ^ORA-06512: at "SYS\.DBMS_QOPATCH", line \d+$ | chap-nhan | sau:^Unable to obtain current patch information due to error: 20013
+
+# --- Oracle: VM WSL bi Windows tam dung vai giay (ap luc RAM may chu), khong phai cau hinh trong repo ---
+# "time stall" la cung hien tuong: trace VKTM 08/12 ghi "Time stalled" roi "Time jumped forward by 1708856 usec" (VM khung ~1,7 s khi Spark chay).
+ORA-19 | oracle-db,oracle-alert | ^Warning: VKTM detected a (forward time drift|time stall)\. | chap-nhan
+
+# --- Superset ---
+SS-01 | superset | SupersetErrorsException ¦ Traceback \(most recent call last\):.* ¦ superset\.exceptions\.SupersetErrorsException: \[SupersetError\(message='trino error: Access Denied: Cannot access catalog oracle' | chap-nhan
+SS-02 | superset | WARNING:root:Class 'werkzeug\.local\.LocalProxy' is not mapped$ | chap-nhan
+SS-03 | superset | Unable to load SQLAlchemy dialect .*No module named 'google' | chap-nhan
+SS-04 | superset,superset-worker,superset-beat,superset-init | Using the in-memory storage for tracking rate limits | chap-nhan
+
+# --- Go tham so chi de bot canh bao (09/12), giai thich: canh-bao-duoc-chap-nhan.md muc "Chap nhan de giu cau hinh gon" ---
+TRINO-04 | trino | WARNING: (A Java agent has been loaded dynamically|If a serviceability tool is (not )?in use|Dynamic loading of agents will be disallowed by default) | chap-nhan
+SPARK-04 | airflow-task | Truncated the string representation of a plan | chap-nhan
+AF-02 | airflow-task,airflow-scheduler,airflow-dag-processor | DeprecationWarning: This process \(pid=\d+\) is multi-threaded, use of fork\(\) may lead to deadlocks | chap-nhan
+AF-03 | airflow-webserver | \[ERROR\] Worker \(pid:\d+\) was sent SIGTERM! | chap-nhan
+AF-04 | airflow-task,airflow-scheduler,airflow-dag-processor | section/key \[smtp/smtp_user\] not found in config | chap-nhan
+AF-05 | airflow-task,airflow-scheduler,airflow-dag-processor | Fetching SMTP credentials from configuration variables will be deprecated | chap-nhan
+
+# --- Airflow ---
+AF-01 | airflow-init | No user yet created, use flask fab command to do it | chap-nhan
+DQ-01 | airflow-task | \[WARNING\] \[silver_runner\] \[batch=[^\]]*\] lakehouse\.silver\.\w+: dòng lỗi \{'DQ-\d\d | chap-nhan
+
+# --- Ban giao (VAN tinh KHONG DAT) ---
+DO-01 | airflow-task | IngestOperator\.execute cannot be called outside TaskInstance! | ban-giao

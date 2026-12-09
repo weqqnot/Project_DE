@@ -31,7 +31,7 @@ flowchart LR
 
 ## 3. Chuẩn bị mật khẩu và chứng chỉ
 
-Mở Docker Desktop và PowerShell tại thư mục chứa `docker-compose.yml`, ví dụ `Set-Location C:\repo\Project_DE`. Trên máy mới, tạo `.env` theo [hướng dẫn dựng máy Windows](dung-may-moi.md#2-lấy-mã-nguồn-và-tạo-cấu-hình-máy). Kiểm tra `docker compose version` trả về phiên bản 2.24.0 trở lên. [Docker · Tệp môi trường tùy chọn](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
+Mở Docker Desktop và PowerShell tại thư mục chứa `docker-compose.yml`, ví dụ `Set-Location C:\repo\Project_DE`. Trên máy mới, tạo `.env` theo [hướng dẫn dựng máy Windows](dung-may-moi.md#bước-4-tạo-file-cấu-hình-env). Kiểm tra `docker compose version` trả về phiên bản 2.24.0 trở lên. [Docker · Tệp môi trường tùy chọn](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
 
 ### Bước 1. Tạo chứng chỉ và hai tài khoản
 
@@ -68,7 +68,7 @@ docker compose up -d --wait --wait-timeout 120 trino
 docker compose ps trino
 ```
 
-Nếu lệnh đầu báo lỗi, xem lại đường dẫn và tệp `.env` trước khi chạy tiếp. Compose sẽ khởi động các dịch vụ phụ thuộc của Trino nếu cần. Kết quả đúng là Trino `healthy` với ánh xạ `127.0.0.1:8082->8443/tcp`. Nếu muốn bật cả Airflow và Superset trên máy mới, tiếp tục theo [hướng dẫn chạy hạ tầng](dung-may-moi.md#3-bật-hạ-tầng-lõi-và-kiểm-tra-từng-dịch-vụ). [Docker · docker compose up](https://docs.docker.com/reference/cli/docker/compose/up/)
+Nếu lệnh đầu báo lỗi, xem lại đường dẫn và tệp `.env` trước khi chạy tiếp. Compose sẽ khởi động các dịch vụ phụ thuộc của Trino nếu cần. Kết quả đúng là Trino `healthy` với ánh xạ `127.0.0.1:8082->8443/tcp`. Nếu muốn bật cả Airflow và Superset trên máy mới, tiếp tục theo [hướng dẫn chạy hạ tầng](dung-may-moi.md#bước-6-bật-toàn-bộ-hạ-tầng). [Docker · docker compose up](https://docs.docker.com/reference/cli/docker/compose/up/)
 
 ## 4. Đọc từng dòng cấu hình chính
 

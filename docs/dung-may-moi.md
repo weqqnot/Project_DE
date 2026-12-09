@@ -1,133 +1,341 @@
-# Dựng và nghiệm thu Project DE trên Windows
+# Dựng hạ tầng Lakehouse trên máy mới (Windows) — làm theo từng bước
 
-Hướng dẫn dành cho đồng đội lần đầu dựng lab Windows x64. Làm lần lượt từ bước 1 đến bước 7. Mỗi bước có kết quả để tự kiểm tra trước khi đi tiếp. Bước 8 và 9 dành cho buổi demo có yêu cầu thông báo hoặc báo cáo định kỳ.
+> Dành cho người **lần đầu** dựng hệ thống. Làm lần lượt từ bước 0 đến bước 12, **không bỏ bước**.
+> Mỗi bước có 4 phần: **Để làm gì** · **Làm** · **Đúng khi thấy** · **Nếu lỗi**.
+> Mọi lệnh chạy trong **PowerShell**, tại thư mục chứa `docker-compose.yml`, trừ khi bước đó ghi khác.
 
-**Phạm vi kiểm chứng.** Ngày 03/12/2026, pipeline Oracle + CSV đã chạy thành công trên một project Compose riêng với volume mới và bộ mẫu ở mục 5. MinIO tự tạo bucket `lakehouse`. Trino đọc được 2 dòng Gold, tổng 70,00 USD, và tệp nằm trong `s3://lakehouse/`. Lượt này dùng image đã build và chứng chỉ Trino của lab. Trên stack chính, truy vấn qua SQL Lab và lượt chạy lại với cùng dữ liệu cũng đã được đối soát.
+---
 
-**Chọn đúng máy** — dùng máy lab riêng hoặc môi trường riêng đã được nhóm cấp. Compose của dự án có tên container và cổng host cố định. Clone sang thư mục khác trên cùng một Docker Engine vẫn có thể đụng tên hoặc cổng của stack đang chạy.
+## Bước 0. Trước khi bắt đầu
 
-## Hiểu luồng trước khi bật máy
+**Sau khi làm xong, em có:**
+- Một "nhà máy dữ liệu" mini gồm 19 chương trình chạy trong Docker.
+- Dữ liệu mẫu đi qua 3 tầng: **Bronze** (thô) → **Silver** (sạch) → **Gold** (sẵn để báo cáo).
+- Truy vấn được dữ liệu bằng SQL trên trình duyệt (Superset).
 
-```text
-Oracle + CSV → Spark nạp Bronze → Spark xử lý Silver → Spark tạo Gold
-Airflow quyết định khi nào chạy từng bước.
-Iceberg quản lý bảng và snapshot. MinIO giữ các tệp dữ liệu.
-Trino đọc bảng Iceberg. Superset SQL Lab gửi SQL qua Trino.
-PostgreSQL giữ metadata của Airflow, Superset và Iceberg Catalog.
+**Cần chuẩn bị:**
+
+| Thứ cần | Tối thiểu |
+|---|---|
+| RAM máy | 12 GB (khuyến nghị 16 GB: máy 12 GB phải dùng swap khi chạy pipeline, log có cảnh báo swap; xem `docs/platform/van-hanh-platform.md` mục 2.2) |
+| Ổ đĩa còn trống | 40 GB |
+| Thời gian | Khoảng 1–2 giờ (lần đầu phải tải khoảng 18 GB image) |
+| Mạng Internet | Có, để tải phần mềm và image |
+
+**Lưu ý quan trọng:** mỗi máy chỉ chạy được **một** bộ hạ tầng này, vì tên container và cổng đã được cố định. Nếu máy đã từng chạy một bộ ở thư mục khác, vào thư mục đó và gỡ container của nó:
+
+```powershell
+docker compose down
 ```
 
-**Snapshot** là một phiên bản của bảng tại thời điểm ghi. **Metadata** là thông tin quản lý như tên bảng, lịch sử chạy và vị trí tệp. Spark gọi catalog là `lakehouse`, Trino gọi là `iceberg`, cả hai cùng dùng Iceberg REST và bucket MinIO `lakehouse`.
+Lệnh này **giữ nguyên dữ liệu**. Chỉ `docker compose stop` thì **chưa đủ**: container đã dừng vẫn giữ tên, nên bộ mới không tạo được container.
 
-| Muốn tìm hiểu điều gì? | Mở tệp nào? |
-|---|---|
-| Dịch vụ dùng cổng nào, đợi ai và lưu dữ liệu ở đâu | [docker-compose.yml](../docker-compose.yml), [bản giải thích Compose](docker-compose-guide.md) |
-| Chỗ điền cấu hình riêng của máy | [Mẫu .env](../.env.example) |
-| Spark kết nối Iceberg, MinIO và dùng bao nhiêu RAM | [spark-defaults.conf](../infrastructure/spark/conf/spark-defaults.conf) |
-| Trino kết nối nguồn nào | [Catalog Iceberg](../infrastructure/trino/etc/catalog/iceberg.properties), [catalog Oracle](../infrastructure/trino/etc/catalog/oracle.properties) |
-| Airflow gửi job gì và vì sao `sales_pipeline` tự chạy | [Phần dùng chung](../infrastructure/airflow/plugins/dag_common.py), [customers](../infrastructure/airflow/dags/customers_pipeline.py), [stores](../infrastructure/airflow/dags/stores_pipeline.py), [products](../infrastructure/airflow/dags/products_pipeline.py), [sales](../infrastructure/airflow/dags/sales_pipeline.py) |
+Muốn hiểu từng thành phần là gì, đọc `docs/platform/kien-thuc-data-platform.md`. Tài liệu này chỉ hướng dẫn **làm**.
 
-## 1. Chuẩn bị Windows và Docker
+---
 
-1. Cài Git for Windows và Docker Desktop, chọn backend WSL 2 và Linux containers. Tài liệu của nhóm dự kiến cần khoảng 8 GB RAM trống cho lab. Mở Docker Desktop và đợi máy chạy container sẵn sàng. [Git for Windows](https://git-scm.com/install/windows) · [Docker Desktop cho Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
-2. Mở PowerShell rồi chạy từng lệnh.
+## Bước 1. Cài phần mềm
+
+**Để làm gì:** cài 3 công cụ mà các bước sau cần dùng.
+
+**Làm:**
+1. Cài **Git for Windows**: https://git-scm.com/install/windows
+2. Cài **Docker Desktop**: https://docs.docker.com/desktop/setup/install/windows-install/
+   - Khi cài, chọn **WSL 2** (không chọn Hyper-V).
+   - Cài xong, mở Docker Desktop và đợi tới khi góc dưới hiện **Engine running**.
+3. Cài **Python 3** (dùng để chạy script kiểm tra): https://www.python.org/downloads/
+   - Khi cài, **tích ô "Add python.exe to PATH"**.
+4. Mở **PowerShell mới**, rồi chạy từng lệnh:
 
 ```powershell
 git --version
-wsl --status
 docker compose version
-docker info --format '{{.OSType}}/{{.Architecture}}'
+python --version
+docker info --format '{{.OSType}}'
 ```
 
-**Xong bước này khi** Git và Compose in phiên bản, WSL hoạt động và Docker báo hệ điều hành `linux`. Nếu PowerShell báo `Cannot connect to the Docker daemon`, mở Docker Desktop và chạy lại lệnh cuối.
+**Đúng khi thấy:** 3 dòng đầu in ra số phiên bản; dòng cuối in `linux`.
 
-## 2. Lấy mã nguồn và tạo cấu hình máy
+**Nếu lỗi:**
+- `Cannot connect to the Docker daemon`: Docker Desktop chưa chạy. Mở nó, đợi **Engine running**, rồi chạy lại.
+- `python` không được nhận ra: cài lại Python và tích ô **Add to PATH**, rồi mở PowerShell mới.
 
-1. Clone đúng nhánh vào thư mục chưa có bản clone cùng tên. Dùng thư mục khác nếu không có quyền ghi vào `C:\repo`.
+---
+
+## Bước 2. Cấp RAM cho Docker
+
+**Để làm gì:** mặc định Docker có thể lấy quá ít hoặc quá nhiều RAM. Bước này đặt một con số vừa đủ để hệ thống chạy ổn mà Windows không bị đơ.
+
+**Làm:**
+1. Chọn con số theo RAM máy em:
+
+| RAM máy | Ghi `memory=` |
+|---|---|
+| 12 GB | `8GB` |
+| 16 GB | `12GB` |
+| Từ 20 GB trở lên | `12GB` |
+
+   Quy tắc: lấy **RAM máy trừ 4 GB**, nhưng **không quá 12 GB**.
+
+2. Mở file cấu hình bằng Notepad (Notepad sẽ hỏi tạo file mới, bấm **Yes**):
+
+```powershell
+notepad "$env:USERPROFILE\.wslconfig"
+```
+
+3. Dán nội dung sau, đổi `8GB` thành con số ở bảng trên, rồi **lưu file**:
+
+```ini
+[wsl2]
+memory=8GB
+swap=4GB
+```
+
+4. Tắt hẳn Docker và WSL, rồi bật lại (chỉ bấm Restart thì cấu hình **không** được áp dụng):
+
+```powershell
+docker desktop stop
+wsl --shutdown
+docker desktop start
+```
+
+5. Đợi khoảng 1 phút, rồi kiểm tra:
+
+```powershell
+docker info --format '{{.MemTotal}}'
+```
+
+**Đúng khi thấy:** một số gần bằng con số em đặt, tính bằng byte. Ví dụ đặt 8GB thì thấy khoảng `8300000000`.
+
+**Nếu lỗi:** lệnh `docker desktop` không tồn tại (Docker Desktop bản cũ): tắt Docker Desktop bằng tay, chạy `wsl --shutdown`, rồi mở lại Docker Desktop.
+
+---
+
+## Bước 3. Lấy code về máy
+
+**Để làm gì:** tải toàn bộ code của dự án về máy em.
+
+**Làm:**
 
 ```powershell
 New-Item -ItemType Directory -Path C:\repo -Force | Out-Null
 Set-Location C:\repo
 git clone --branch ngntrongnam https://github.com/weqqnot/Project_DE.git
-Set-Location .\Project_DE
-git rev-parse --short HEAD
-git status --short --branch
-Test-Path .\docker-compose.yml
+Set-Location C:\repo\Project_DE
+git log --oneline -1
 ```
 
-2. Ghi mã commit vừa in để nhóm biết chính xác bản nào đã được dựng. Từ đây chạy lệnh ở thư mục chứa `docker-compose.yml`.
-3. Tạo `.env` nếu máy chưa có. Lượt đầu dùng giá trị lab trong mẫu. Giữ `.env` ngoài Git và giữ các dòng Gmail ở trạng thái comment để sử dụng Mailpit nội bộ.
+**Đúng khi thấy:** dòng cuối in ra một mã commit (ví dụ `9b86b51 ...`). **Chép mã này lại** để báo nhóm em đã dựng bản nào.
+
+**Nếu lỗi:**
+- `already exists`: thư mục đã có bản clone cũ. Clone vào thư mục khác, hoặc dùng luôn bản cũ sau khi chạy `git pull`.
+- Từ bước này về sau, **mọi lệnh đều chạy trong `C:\repo\Project_DE`**.
+
+---
+
+## Bước 4. Tạo file cấu hình `.env`
+
+**Để làm gì:** file `.env` chứa mật khẩu và các cài đặt riêng của máy em. File này **không bao giờ được đưa lên git**; git đã được cấu hình để tự bỏ qua nó.
+
+**Làm:**
+1. Tạo `.env` từ file mẫu:
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+Copy-Item .env.example .env
 ```
 
-Giá trị Oracle và MinIO phải khớp ở các nơi dùng chúng. Nếu nhóm cấp thông tin kết nối khác, đọc mục đồng bộ cấu hình trong README trước khi sửa. Trên Windows, mở Trino tại `https://localhost:8082`. Superset trong Docker gọi `https://trino:8443`. [Cách đồng bộ cấu hình](../README.md#2-cài-đặt-lần-đầu-sau-khi-clone) · [Mạng trong Docker Compose](https://docs.docker.com/compose/how-tos/networking/)
-
-Tạo chứng chỉ và hai tài khoản Trino theo [bước chuẩn bị xác thực](xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ) trước khi chạy Compose.
+2. Sinh **Fernet key**. Đây là khoá để Airflow mã hoá mật khẩu nó lưu; thiếu khoá này thì hệ thống không chạy.
 
 ```powershell
-Test-Path .env
+python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+```
+
+   Lệnh in ra một chuỗi dài, ví dụ `kX3v...Q8=`. **Copy chuỗi đó.**
+
+3. Mở `.env`:
+
+```powershell
+notepad .env
+```
+
+4. Tìm dòng `AIRFLOW__CORE__FERNET_KEY=`, dán chuỗi vừa copy vào **ngay sau dấu `=`**, rồi **lưu file**. Ví dụ:
+
+```dotenv
+AIRFLOW__CORE__FERNET_KEY=kX3v...Q8=
+```
+
+5. Các mật khẩu khác trong `.env` (`change...`) dùng được ngay cho máy thử nghiệm. Nếu muốn đổi, đổi **trước bước 6**: đổi sau khi đã chạy thì phải làm thêm các bước khác.
+
+**Đúng khi thấy:** lệnh sau chạy xong mà **không in gì**:
+
+```powershell
 docker compose config --quiet
 ```
 
-**Xong bước này khi** `Test-Path` trả `True` và `docker compose config --quiet` kết thúc thành công. Lệnh thứ hai kiểm tra Compose đọc được cấu hình.
+**Nếu lỗi:**
+- `Thieu AIRFLOW__CORE__FERNET_KEY`: chưa dán key, hoặc chưa lưu file `.env`.
+- Mật khẩu `SUPERSET_DB_PASSWORD` không được chứa các ký tự `@ : / ? #`.
 
-## 3. Bật hạ tầng lõi và kiểm tra từng dịch vụ
+---
 
-```powershell
-docker compose up -d --build oracle-db spark-worker trino airflow-scheduler airflow-webserver superset mailpit
-docker compose ps -a
-```
+## Bước 5. Tạo chứng chỉ và tài khoản Trino
 
-Lần đầu Docker tải image và build các thành phần tùy chỉnh. Compose sẽ tự bật các dịch vụ phụ thuộc như PostgreSQL, MinIO, Iceberg REST và Spark Master. Mailpit nhận thư nội bộ mà Airflow gửi trong quá trình thử. [Thứ tự khởi động của Compose](https://docs.docker.com/compose/how-tos/startup-order/)
+**Để làm gì:** Trino là "cửa" để đọc dữ liệu bằng SQL. Cửa này có khoá:
+- **Chứng chỉ** để kết nối được mã hoá (HTTPS).
+- **Tài khoản và mật khẩu** để biết ai đang truy cập.
 
-| Kiểm tra | Cần thấy |
+Bước này tạo 3 tài khoản:
+
+| Tài khoản | Ai dùng |
 |---|---|
-| `airflow-init` và `superset-init` trong `docker compose ps -a` | `Exited (0)` vì đã hoàn thành bước khởi tạo chạy một lần. |
-| Oracle, MinIO, PostgreSQL, Iceberg REST, Trino, Airflow Web, Superset và Mailpit | `Up` và `healthy` khi có healthcheck và dịch vụ đã sẵn sàng. |
-| [Spark Master](http://localhost:8080) | Có worker `ALIVE`. Cấu hình lab cấp worker 2 core và 2 GB RAM. |
-| [Airflow](http://localhost:8083) và [Superset](http://localhost:8088) | Mở được trang đăng nhập. Dùng tài khoản admin tương ứng trong `.env`. |
+| `hocvien` | Em, khi tự gõ SQL |
+| `superset_service` | Superset (trang web truy vấn) |
+| `airflow_service` | Airflow (gửi báo cáo hằng ngày) |
 
-Kiểm tra scheduler, tình trạng đọc DAG, pool và bucket bằng PowerShell.
+**Làm:**
+1. Chạy cả khối sau. Lần đầu, Docker sẽ tải một image nhỏ.
 
 ```powershell
-docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
-docker compose exec -T airflow-scheduler airflow dags list-import-errors -o table
-docker compose exec -T airflow-scheduler airflow pools get spark
-docker compose exec -T minio mc ls local
+$trinoFolder = Join-Path (Get-Location).Path 'infrastructure\trino'
+$authFolder = Join-Path $trinoFolder '.auth'
+New-Item -ItemType Directory -Force $authFolder | Out-Null
+$authMount = "type=bind,source=$authFolder,target=/work"
+$scriptMount = "type=bind,source=$trinoFolder\init-auth.sh,target=/init-auth.sh,readonly"
+docker run --rm -it --user 1000:1000 --mount $authMount --mount $scriptMount --entrypoint sh httpd:2.4.71 /init-auth.sh hocvien superset_service airflow_service
 ```
 
-**Xong bước này khi** scheduler còn sống, danh sách lỗi import trống, có pool `spark` 1 slot (các job Spark chạy lần lượt) và MinIO có bucket `lakehouse`. Trong Airflow, giữ `customers_pipeline`, `stores_pipeline`, `products_pipeline` và `sales_pipeline` ở trạng thái **Paused** đến khi chuẩn bị xong nguồn.
+2. Lệnh sẽ hỏi mật khẩu **3 lần**, lần lượt cho `hocvien`, `superset_service`, `airflow_service`.
+   - Mỗi lần hỏi `New password:` thì gõ mật khẩu, Enter, rồi gõ lại một lần nữa.
+   - Ký tự gõ vào **sẽ không hiện ra**; đó là bình thường.
+   - **Ghi 3 mật khẩu này ra giấy hoặc trình quản lý mật khẩu.** Mất thì phải làm lại bước này.
+   - Mật khẩu của `airflow_service` **không được chứa** dấu `"` hoặc `\`.
 
-Lần dựng đầu, container scheduler có thể đã hiện `Up` trước khi gửi heartbeat. Nếu `airflow jobs check` báo `No alive jobs found`, đợi rồi kiểm tra lại. Chạy pipeline sau khi scheduler đã gửi heartbeat và cả bốn DAG nghiệp vụ đã xuất hiện trong Airflow.
+3. Mở `.env` (`notepad .env`), tìm dòng `TRINO_AIRFLOW_PASSWORD=`, thay phần sau dấu `=` bằng **mật khẩu của `airflow_service`**, rồi lưu file.
 
-Sau khi hạ tầng khỏe mạnh, làm theo [hướng dẫn dựng Ops Dashboard](ops-dashboard-quickstart.md) để tạo datasets/charts trên Superset và ghi snapshot Docker metrics vào PostgreSQL local.
+**Đúng khi thấy:** dòng cuối in `Trino authentication files are ready.`
 
-## 4. Kiểm tra đường đi Spark → Iceberg → MinIO → Trino
+**Nếu lỗi:**
+- Bị dừng giữa chừng: chạy lại cả khối. Tài khoản đã tạo được giữ nguyên, script chỉ hỏi những tài khoản còn thiếu.
+- Muốn đặt lại mật khẩu: xem `docs/xac-thuc-trino.md` mục 7.
 
-1. Mở [Airflow](http://localhost:8083), tìm `test_bronze_connectivity`, bật công tắc nếu đang Paused và bấm **Trigger DAG**. DAG này tạo dữ liệu nhỏ trong các bảng `test_connectivity`.
-2. Mở **Grid** và đợi ba task xanh. Mở [Trino CLI qua HTTPS](xac-thuc-trino.md#dùng-cli-trong-docker), nhập mật khẩu của `hocvien` và dán khối SQL ở dấu nhắc `trino>`.
+---
+
+## Bước 6. Bật toàn bộ hạ tầng
+
+**Để làm gì:** tải image, build các phần riêng của dự án, rồi bật cả 19 chương trình.
+
+**Làm:**
+
+```powershell
+docker compose up -d --build
+```
+
+Lần đầu lệnh này mất **20–40 phút**, vì phải tải khoảng 18 GB. Những lần sau chỉ mất vài phút.
+
+Chạy xong, đợi thêm **3–5 phút** để các chương trình khởi động hẳn, rồi xem trạng thái:
+
+```powershell
+docker compose ps -a --format "table {{.Service}}\t{{.Status}}"
+```
+
+**Đúng khi thấy:**
+
+| Service | Trạng thái đúng |
+|---|---|
+| `minio-init`, `airflow-init`, `superset-init`, `airflow-log-cleanup` | `Exited (0)`. Đây là các chương trình chạy **một lần** để chuẩn bị, xong thì tự tắt |
+| Tất cả service còn lại (15 service) | `Up ... (healthy)` |
+
+Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi chạy lại lệnh.
+
+**Nếu lỗi:**
+- `ports are not available ... 5432`: máy em có sẵn PostgreSQL cài trên Windows đang dùng cổng 5432. Mở `.env`, đổi `POSTGRES_HOST_PORT=5432` thành `POSTGRES_HOST_PORT=5433`, lưu file, rồi chạy lại `docker compose up -d`.
+- Cổng khác bị chiếm (`port is already allocated`): xem `docs/platform/runbook-ha-tang.md` mục 1.
+- `dependency failed to start: container trino is unhealthy`: lần đầu Trino khởi động hơi chậm. Đợi 1 phút rồi chạy lại `docker compose up -d`.
+- `The container name ... is already in use`: máy còn container của một bộ cũ. Xem lưu ý ở bước 0.
+- Một service `Exited (1)` hoặc `unhealthy`: xem lỗi bằng `docker compose logs --tail 50 <tên service>`, rồi tra `docs/platform/runbook-ha-tang.md`.
+
+---
+
+## Bước 7. Kiểm tra hạ tầng bằng một lệnh
+
+**Để làm gì:** một script chỉ đọc, tự kiểm tra 13 điểm quan trọng: service, MinIO, catalog, Spark, Trino, phân quyền, Superset, sao lưu, chứng chỉ, RAM, log và Oracle nguồn.
+
+**Làm:**
+
+```powershell
+python infrastructure/scripts/platform_check.py
+```
+
+**Đúng khi thấy:** mỗi dòng bắt đầu bằng `[PASS]`, trừ các mục sau là **bình thường trên máy mới**:
+- **Mục 3, 5, 8** báo `FAIL`, vì chưa có namespace và bảng Gold. Các bảng này chỉ xuất hiện sau khi chạy pipeline ở bước 10.
+- **Mục 13** (`Oracle nguon`) báo `FAIL ... thieu bang nguon`, vì Oracle trên máy mới còn trống: dữ liệu Oracle thật chỉ nằm trên máy DE (xem lưu ý ở bước 9). Sau bước 9.1 mục này PASS.
+
+Sau bước 10, chạy lại lệnh này: phải đạt **13/13 PASS**.
+
+Sau khi hạ tầng khỏe mạnh, có thể làm theo [hướng dẫn dựng Ops Dashboard](ops-dashboard-quickstart.md) để tạo datasets/charts trên Superset và ghi snapshot Docker metrics vào PostgreSQL local.
+
+**Nếu lỗi:** mục nào FAIL thì đọc phần ghi chú cuối dòng của mục đó, rồi tra `docs/platform/runbook-ha-tang.md`.
+
+---
+
+## Bước 8. Nối Superset với Trino
+
+**Để làm gì:** Superset là trang web để gõ SQL. Bước này chỉ cho Superset biết cách vào Trino.
+
+**Làm:**
+1. Lấy nội dung chứng chỉ, rồi copy **toàn bộ** chữ được in ra, kể cả 2 dòng `BEGIN` và `END`:
+
+```powershell
+Get-Content -Raw infrastructure/trino/.auth/files/tls/ca.crt
+```
+
+2. Mở http://localhost:8088 và đăng nhập. Tên đăng nhập và mật khẩu là giá trị của `SUPERSET_ADMIN_USER` và `SUPERSET_ADMIN_PASSWORD` trong `.env`.
+3. Vào **Settings** (góc phải trên) → **Database Connections** → **+ Database**.
+4. Ở danh sách, chọn **Trino**. Nếu không thấy, chọn **Other**.
+5. Điền:
+   - **Display name:** `Trino - Iceberg`
+   - **SQLAlchemy URI:** `trino://superset_service@trino:8443/iceberg`
+6. Mở tab **Advanced**:
+   - **Security → Root certificate:** dán chứng chỉ đã copy ở bước 8.1.
+   - **Security → Secure extra:** dán đoạn sau, rồi thay `MAT_KHAU_SUPERSET_SERVICE` bằng mật khẩu của `superset_service` ở bước 5:
+
+```json
+{"auth_method": "basic", "auth_params": {"username": "superset_service", "password": "MAT_KHAU_SUPERSET_SERVICE"}}
+```
+
+   - **SQL Lab:** tích **Expose database in SQL Lab**.
+7. Bấm **Connect** (hoặc **Finish**).
+8. Vào **SQL → SQL Lab**, chọn database `Trino - Iceberg`, gõ câu sau rồi bấm **Run**:
 
 ```sql
-SELECT 1 AS step, 'Bronze' AS zone, count(*) AS rows_found FROM iceberg.bronze.test_connectivity
-UNION ALL
-SELECT 2, 'Silver', count(*) FROM iceberg.silver.test_connectivity
-UNION ALL
-SELECT 3, 'Gold', count(*) FROM iceberg.gold.test_connectivity
-ORDER BY step;
+SELECT current_user
 ```
 
-**Xong bước này khi** Trino trả **Bronze 2, Silver 2, Gold 1**. Nếu một task đỏ, mở **Grid → task đỏ → Logs** để xem lỗi đầu tiên. [DAG kiểm tra kết nối](../tests/dags/test_bronze_connectivity_dag.py)
+**Đúng khi thấy:** kết quả là `superset_service`.
 
-## 5. Chuẩn bị Oracle và CSV
+**Nếu lỗi:**
+- `certificate verify failed`: chứng chỉ dán thiếu dòng `BEGIN` hoặc `END`. Copy lại.
+- `Authentication failed`: sai mật khẩu `superset_service`.
 
-Bronze đọc **cả hai nguồn**. Oracle cần bốn bảng `CUSTOMERS`, `PRODUCTS`, `STORES`, `SALES` trong schema `LAKEHOUSE` tại `XEPDB1`. CSV cần bốn thư mục `data/customers`, `data/products`, `data/stores`, `data/sales`, mỗi thư mục có file đặt tên `YYYY-MM-DD.csv`. Nếu đã được bàn giao bản dữ liệu thực, nạp các bảng Oracle và chép CSV theo cấu trúc đó. Dùng cấu trúc cột trong repo để đối chiếu. [Cấu hình nguồn Oracle và CSV](../src/config/bronze_tables.yaml) · [DDL cột Bronze](../src/sql/ddl/bronze/)
+---
 
-Nếu chỉ cần chạy thử toàn pipeline, dùng hai khối dưới đây trên **máy lab mới**, với `ORACLE_APP_USER=lakehouse` như `.env.example`. Các tên và giao dịch trong mẫu là dữ liệu giả. Nếu bảng Oracle đã có dữ liệu, bỏ qua cả hai khối và dùng bộ dữ liệu đã bàn giao.
+## Bước 9. Chuẩn bị dữ liệu mẫu
 
-### 5.1. Nạp bốn bảng Oracle mẫu
+**Để làm gì:** pipeline đọc dữ liệu từ **2 nguồn**:
+- **Oracle**: một cơ sở dữ liệu.
+- **File CSV**: nằm trong thư mục `data/`.
 
-Sao chép cả khối vào PowerShell, gồm dòng `@'` đầu tiên và dòng `'@` cuối. SQL*Plus sẽ dừng nếu phát hiện một trong bốn bảng đã tồn tại.
+Máy mới chưa có dữ liệu nào, nên bước này tạo **1 dòng mẫu ở mỗi nguồn** cho 4 bảng: khách hàng, cửa hàng, sản phẩm, đơn hàng. Dữ liệu mẫu là dữ liệu giả.
+
+> **Dữ liệu thật (nhóm chốt ngày 08/12/2026, phương án C):** bộ dữ liệu Oracle thật chỉ nằm trên máy của DE, không có trong repo, và `.gitignore` cũng bỏ qua CSV trong `data/`. Máy khác **không dựng lại được** đúng số liệu của báo cáo: demo dữ liệu thật chạy trên máy DE. Máy khác dùng một trong hai cách:
+> - 1 dòng mẫu mỗi nguồn như bước này (kiểm hạ tầng chạy thông).
+> - Bộ dữ liệu thử có sẵn kết quả kỳ vọng và các dòng lỗi DQ cố ý, chạy trên stack thử riêng: `infrastructure/scripts/stack_thu.ps1 chuan-bi` rồi `bat`; đối soát bằng `infrastructure/scripts/doi_soat_du_lieu_thu.py`.
+>
+> Oracle không nằm trong sao lưu tự động (`pg-backup` chỉ sao lưu Postgres). Cách DE tự sao lưu: `docs/platform/van-hanh-platform.md` mục 5.
+
+### 9.1. Tạo 4 bảng Oracle mẫu
+
+Copy **cả khối** (từ dòng `@'` đầu tiên tới dòng `'@ | docker ...` cuối cùng), dán vào PowerShell rồi Enter:
 
 ```powershell
 @'
@@ -191,20 +399,20 @@ EXIT SUCCESS
 '@ | docker compose exec -T oracle-db sqlplus -L -s / as sysdba
 ```
 
-**Kết quả cần thấy** là `ROW_COUNT` bằng `1` cho cả bốn bảng. Nếu có dòng `ORA-...`, xử lý lỗi đó trước khi đi tiếp. Giữ nguyên dấu ngoặc kép quanh tên các cột, vì bước nạp Oracle dùng chính xác tên cột chữ thường để đọc `updated_at`. [Mã nạp Oracle và watermark](../src/ingestion/bronze_ingestor.py)
+**Đúng khi thấy:** bảng kết quả có 4 dòng, cột `ROW_COUNT` đều bằng `1`.
 
-### 5.2. Tạo bốn file CSV mẫu
+Nếu dòng đầu tiên báo `SP2-0734: unknown command beginning "WHENEVER ..."` thì **bỏ qua**: đó là ký tự ẩn PowerShell thêm vào đầu văn bản, không ảnh hưởng kết quả.
 
-Sao chép khối sau vào PowerShell. Khối này dừng trước khi ghi nếu một trong bốn thư mục đã có CSV.
+**Nếu lỗi:**
+- `Source tables already exist`: Oracle đã có dữ liệu. Bỏ qua bước 9.1.
+- Lỗi khác bắt đầu bằng `ORA-`: chép nguyên dòng lỗi gửi nhóm.
+
+### 9.2. Tạo 4 file CSV mẫu
+
+Copy cả khối, dán vào PowerShell:
 
 ```powershell
-$folders = @('customers', 'stores', 'products', 'sales')
-foreach ($folder in $folders) {
-    if (Get-ChildItem -Path "data/$folder/*.csv" -ErrorAction SilentlyContinue) {
-        throw "CSV already exists in data/$folder"
-    }
-}
-foreach ($folder in $folders) {
+foreach ($folder in 'customers', 'stores', 'products', 'sales') {
     New-Item -ItemType Directory -Path "data/$folder" -Force | Out-Null
 }
 
@@ -228,183 +436,130 @@ order_number,line_item,order_date,delivery_date,customer_key,store_key,product_k
 1002,1,2026-01-02,2026-01-02,2,2,2,1,false,2026-01-02 09:00:00
 '@ | Set-Content -Path data/sales/2026-01-02.csv -Encoding Ascii
 
-Get-ChildItem -Path data -Recurse -Filter 2026-01-02.csv | Select-Object -ExpandProperty FullName
+Get-ChildItem -Path data -Recurse -Filter *.csv | Select-Object -ExpandProperty FullName
 ```
 
-**Kết quả cần thấy** là bốn đường dẫn. Tên file `2026-01-02.csv` là ngày của dữ liệu mẫu. Các lượt nạp CSV sau dùng ngày trên tên file để tìm file mới. [Mã đọc CSV và quy tắc tên file](../src/ingestion/bronze_ingestor.py)
+**Đúng khi thấy:** 4 đường dẫn kết thúc bằng `2026-01-02.csv`.
 
-### 5.3. Kiểm tra cả hai nguồn trước khi bật pipeline
+Tên file **phải** có dạng `YYYY-MM-DD.csv` (năm-tháng-ngày). Pipeline dựa vào ngày trong tên file để biết file nào là file mới.
 
-Chạy các câu SQL sau trong Trino CLI.
+---
 
-```sql
-SHOW TABLES FROM oracle.lakehouse;
-SELECT 'customers' AS table_name, count(*) AS rows_found FROM oracle.lakehouse.customers
-UNION ALL SELECT 'stores', count(*) FROM oracle.lakehouse.stores
-UNION ALL SELECT 'products', count(*) FROM oracle.lakehouse.products
-UNION ALL SELECT 'sales', count(*) FROM oracle.lakehouse.sales;
-```
+## Bước 10. Chạy pipeline Bronze → Silver → Gold
 
-Kiểm tra các tệp CSV trong PowerShell.
+**Để làm gì:** cho Airflow (bộ điều khiển) chạy toàn bộ quy trình xử lý dữ liệu.
 
-```powershell
-Get-ChildItem -Path data/customers,data/stores,data/products,data/sales -Filter '*.csv' -File |
-    Select-Object DirectoryName,Name,Length
-```
+Mỗi quy trình trong Airflow gọi là một **DAG**. Có 4 DAG chính:
 
-**Xong bước này khi** Oracle đọc được đủ bốn bảng và mỗi thư mục CSV có tệp đúng tên. Với dữ liệu mẫu ở trên, mỗi bảng Oracle có **1 dòng** và mỗi thư mục có đúng **1 tệp CSV**. Với dữ liệu thật, ghi số dòng nguồn mà DE bàn giao để làm mốc đối chiếu.
-
-## 6. Chạy Bronze → Silver → Gold
-
-1. Trong Airflow, bật **`sales_pipeline`** trước, sau đó bật `customers_pipeline`, `stores_pipeline`, `products_pipeline`. Mỗi bảng có 1 DAG chạy Bronze → Silver → Gold của chính nó; `sales_pipeline` chờ tín hiệu Dataset của cả ba bảng kia nên cần bật trước.
-2. Vào **Grid** của từng DAG `customers_pipeline`, `stores_pipeline`, `products_pipeline`. Nếu chưa có lượt nào, bấm **Trigger DAG** một lần. Task chờ ở `scheduled` là bình thường vì pool `spark` chỉ cho 1 job Spark chạy một lúc.
-3. Khi task `done` của cả ba DAG xanh, Airflow tự tạo lượt chạy `sales_pipeline` (Bronze sales → Silver sales → `dim_date` → `fact_sales` → `dim_customers`). Ghi lại **Run ID** của cả bốn DAG. Đây là mã giúp tìm đúng log và bản ghi audit. [Airflow 2.9.3 — Dataset](https://airflow.apache.org/docs/apache-airflow/2.9.3/authoring-and-scheduling/datasets.html#how-to-use-datasets-in-your-dags)
-
-| Tầng | Bạn cần hiểu điều gì? |
-|---|---|
-| Bronze | Spark đọc dữ liệu từ hai nguồn vào một bảng chung cho mỗi bảng nguồn (vd `bronze.sales`), phân biệt nguồn bằng cột `_source_system` (`oracle` / `csv`). |
-| Silver | Spark chuẩn hóa dữ liệu, kiểm tra khóa và chỉ chuyển các dòng hợp lệ sang bảng dùng tiếp. |
-| Gold | Spark tạo `fact_sales` và các bảng chiều để người dùng có thể hỏi về doanh thu, sản phẩm hoặc cửa hàng. |
-
-Khi Gold xanh, chạy các câu SQL sau trong Trino CLI.
-
-```sql
-SELECT 'Bronze Oracle' AS stage, count(*) AS sales_rows FROM iceberg.bronze.sales WHERE _source_system = 'oracle'
-UNION ALL SELECT 'Bronze CSV', count(*) FROM iceberg.bronze.sales WHERE _source_system = 'csv'
-UNION ALL SELECT 'Silver', count(*) FROM iceberg.silver.sales
-UNION ALL SELECT 'Gold', count(*) FROM iceberg.gold.fact_sales;
-
-SELECT _source_system, count(*) AS rows_found,
-       count(DISTINCT sales_line_id) AS unique_keys,
-       sum(gross_revenue_usd) AS gross_revenue_usd
-FROM iceberg.gold.fact_sales
-GROUP BY 1
-ORDER BY 1;
-
-SELECT file_path FROM iceberg.gold."fact_sales$files" LIMIT 1;
-```
-
-**Kết quả dự kiến với bộ mẫu và volume sạch** là Bronze Oracle **1**, Bronze CSV **1**, Silver **2**, Gold **2**. Gold có **1 khóa riêng mỗi nguồn**, doanh thu gộp **40,00 USD từ Oracle** và **30,00 USD từ CSV**. Đường dẫn tệp bắt đầu bằng `s3://lakehouse/`. Nếu dùng nguồn thật, đối chiếu theo số liệu của bộ đó ở bước 5.
-
-Mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị trong `.env` rồi [thiết lập kết nối Trino cho SQL Lab](xac-thuc-trino.md#6-nối-superset-sql-lab-với-trino). Chọn kết nối đó trong SQL Lab rồi chạy `SELECT count(*) FROM iceberg.gold.fact_sales`.
-
-**Xong bước này khi** bốn DAG xanh, Trino đọc đúng số dòng theo nguồn và SQL Lab trả cùng số dòng với Trino.
-
-## 7. Chạy lại cùng dữ liệu để kiểm tra trùng
-
-1. Lưu kết quả Gold của bước 6. Giữ nguyên bốn tệp CSV, bốn bảng Oracle và các volume. Chờ bốn DAG của lượt đầu hoàn tất.
-2. Trigger `customers_pipeline`, `stores_pipeline`, `products_pipeline` thêm một lần, rồi theo dõi `sales_pipeline` tự chạy. Ghi lại Run ID mới của cả bốn DAG.
-3. Chạy lại khối SQL của bước 6. Số dòng, số khóa riêng và tổng tiền phải giữ nguyên. Với bộ mẫu, Gold vẫn có **2 dòng và tổng 70,00 USD**.
-4. Dùng audit để xem từng bảng đã làm gì. Thay các chuỗi trong dấu `< >` bằng Run ID của **lượt thứ hai**, giữ dấu nháy đơn bao quanh. Cột `batch_code` trong audit lấy giá trị từ Run ID.
-
-```sql
-SELECT dag_id, task_id, target_table, status, rows_written, snapshot_id
-FROM iceberg.audit.etl_run_log
-WHERE batch_code IN ('<Run ID customers>', '<Run ID stores>', '<Run ID products>', '<Run ID sales>')
-ORDER BY dag_id, task_id, target_table;
-```
-
-**Xong bước này khi** Airflow xanh, các bảng Bronze, Silver và `fact_sales` ghi `SKIPPED` với `rows_written = 0` trong audit, các bảng chiều Gold cũng `SKIPPED` vì tính lại nhưng không có dòng nào đổi (chỉ MERGE dòng mới / thay đổi). Một task Airflow có thể xanh dù audit báo bảng được bỏ qua vì task đã thực hiện thành công việc kiểm tra phần mới. [Cách Gold cập nhật bảng](../src/config/gold_tables.yaml)
-
-## 8. Kiểm tra thông báo Airflow khi cần demo
-
-### 8.1. Thử với Mailpit trên máy lab
-
-Với `.env.example`, Airflow gửi thư vào Mailpit của stack. Kiểm tra thiết lập và mở [Mailpit](http://localhost:8025).
-
-```powershell
-docker compose exec -T airflow-scheduler airflow config get-value smtp smtp_host
-docker compose exec -T airflow-scheduler airflow config get-value email email_conn_id
-```
-
-Kết quả mặc định là `mailpit` và `smtp_default`. Trong Airflow, bật `alert_smoke_test` nếu đang Paused rồi **Trigger DAG** từng ca.
-
-| Giá trị ô `mode` | Trạng thái Airflow | Tiêu đề thư |
+| DAG | Làm gì | Khi nào chạy |
 |---|---|---|
-| `success` | Xanh | `[Airflow][SUCCESS] alert_smoke_test` |
-| `failed` | Đỏ theo thiết kế | `[Airflow][FAILED] alert_smoke_test` |
-| `killed` | Đỏ theo thiết kế | `[Airflow][FAILED] alert_smoke_test` |
+| `customers_pipeline` | Xử lý bảng khách hàng | Em bấm chạy |
+| `stores_pipeline` | Xử lý bảng cửa hàng | Em bấm chạy |
+| `products_pipeline` | Xử lý bảng sản phẩm | Em bấm chạy |
+| `sales_pipeline` | Xử lý đơn hàng và tạo bảng báo cáo `fact_sales` | **Tự chạy** khi 3 DAG trên xong |
 
-Ca `killed` chỉ dừng tiến trình của task thử. Đối chiếu Run ID trong thư với Airflow. Dùng **Trigger DAG** để thử callback. Các nút đổi trạng thái trực tiếp trên UI không kích hoạt callback. [Airflow 2.9.3 — Callbacks](https://airflow.apache.org/docs/apache-airflow/2.9.3/administration-and-deployment/logging-monitoring/callbacks.html)
+**Làm:**
+1. Mở http://localhost:8083 và đăng nhập. Tên và mật khẩu là `AIRFLOW_ADMIN_USER` và `AIRFLOW_ADMIN_PASSWORD` trong `.env`.
+2. Bật công tắc (nút gạt bên trái tên DAG) cho **`sales_pipeline` trước**, rồi bật 3 DAG còn lại.
+3. Thường thì ngay khi bật công tắc, Airflow **tự chạy** 3 DAG `customers_pipeline`, `stores_pipeline`, `products_pipeline`: cột **Runs** hiện vòng tròn màu xanh lá nhạt. Nếu sau 1 phút DAG nào vẫn chưa chạy, bấm vào tên DAG đó rồi bấm nút **▶ (Trigger DAG)** ở góc phải.
+4. Đợi khoảng **10–15 phút**. Các DAG chạy **lần lượt từng cái một**, nên thấy ô màu xám hoặc chữ `scheduled` là bình thường.
+5. Khi 3 DAG trên xanh hết, `sales_pipeline` tự chạy. Đợi nó xanh.
+6. Kiểm tra kết quả: vào **Superset → SQL Lab** (bước 8), chạy:
 
-### 8.2. Dùng Gmail khi nhóm đã cấp tài khoản demo
+```sql
+SELECT 'Bronze' AS tang, count(*) AS so_dong FROM iceberg.bronze.sales
+UNION ALL SELECT 'Silver', count(*) FROM iceberg.silver.sales
+UNION ALL SELECT 'Gold', count(*) FROM iceberg.gold.fact_sales
+```
 
-1. Xác nhận với nhóm địa chỉ **gửi** và **nhận** trước khi trigger. Địa chỉ gửi lấy từ `AIRFLOW_ALERT_SMTP_FROM` trong `.env`. Địa chỉ nhận đang được đặt tại `AIRFLOW_ALERT_EMAIL_TO` trong [Compose](../docker-compose.yml).
-2. Chuẩn bị khóa Fernet trong `.env` trước khi lưu mật khẩu vào Airflow. Nếu máy đã có khóa, giữ nguyên. Nếu đang dùng cơ sở dữ liệu Airflow cũ, dùng khóa ban đầu của cơ sở dữ liệu đó. [Airflow 2.9.3 — Fernet](https://airflow.apache.org/docs/apache-airflow/2.9.3/security/secrets/fernet.html)
+7. Chạy lại script kiểm tra: `python infrastructure/scripts/platform_check.py`
+
+**Đúng khi thấy:**
+- 4 DAG đều xanh.
+- Bronze `2`, Silver `2`, Gold `2`: mỗi tầng có 1 đơn từ Oracle và 1 đơn từ CSV.
+- Script kiểm tra đạt **12/12 PASS**.
+
+**Nếu lỗi:**
+- Một ô task màu đỏ: bấm vào ô đó → **Logs**, rồi đọc dòng lỗi đầu tiên.
+- Lỗi có `ORA-00942`: chưa làm bước 9.1. Lỗi không tìm thấy CSV: kiểm tra bước 9.2.
+- `sales_pipeline` không tự chạy: kiểm tra công tắc của nó đã bật chưa.
+
+---
+
+## Bước 11. Chạy lại để chắc chắn dữ liệu không bị nhân đôi
+
+**Để làm gì:** pipeline tốt thì chạy lại bao nhiêu lần, dữ liệu cũng **không bị nhân đôi**.
+
+**Làm:**
+1. Bấm **▶ Trigger DAG** lại cho `customers_pipeline`, `stores_pipeline`, `products_pipeline`.
+2. Đợi cả 4 DAG xanh (giống bước 10).
+3. Chạy lại câu SQL ở bước 10.6.
+
+**Đúng khi thấy:** số dòng **giữ nguyên** như lần trước: Bronze `2`, Silver `2`, Gold `2`. Trong Airflow, các task Bronze và Silver hiện màu hồng (**skipped**), nghĩa là "không có dữ liệu mới nên không làm gì". Đó là kết quả đúng.
+
+---
+
+## Bước 12. Tắt, bật lại và xử lý lỗi thường gặp
+
+**Tắt khi nghỉ** (dữ liệu được giữ nguyên):
 
 ```powershell
-if (-not (Select-String -Path .env -Pattern '^\s*AIRFLOW__CORE__FERNET_KEY\s*=\s*\S+' -Quiet)) {
-    if (Select-String -Path .env -Pattern '^\s*AIRFLOW__CORE__FERNET_KEY\s*=' -Quiet) {
-        throw 'Comment dòng Fernet đang để trống trong .env rồi chạy lại.'
-    }
-
-    $keyBytes = New-Object byte[] 32
-    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-    try { $random.GetBytes($keyBytes) } finally { $random.Dispose() }
-    $fernetKey = [Convert]::ToBase64String($keyBytes).Replace('+', '-').Replace('/', '_')
-    Add-Content -Path .env -Value "`r`nAIRFLOW__CORE__FERNET_KEY=$fernetKey"
-    Remove-Variable fernetKey, keyBytes
-}
+docker compose stop
 ```
 
-3. Mở `.env`, bỏ dấu `#` ở sáu biến Gmail, rồi điền địa chỉ gửi đã được nhóm cấp. Giữ một dòng đang áp dụng cho mỗi biến.
-
-```dotenv
-AIRFLOW_ALERT_SMTP_CONN_ID=airflow_alerts_gmail
-AIRFLOW_ALERT_SMTP_HOST=smtp.gmail.com
-AIRFLOW_ALERT_SMTP_PORT=587
-AIRFLOW_ALERT_SMTP_SSL=False
-AIRFLOW_ALERT_SMTP_STARTTLS=True
-AIRFLOW_ALERT_SMTP_FROM=your-demo-account@gmail.com
-```
-
-4. Đợi các DAG đang chạy kết thúc, sau đó cập nhật hai container Airflow và kiểm tra chúng đã nhận cấu hình.
+**Bật lại khi làm tiếp:** mở Docker Desktop, rồi chạy:
 
 ```powershell
-docker compose config --quiet
-docker compose up -d --no-deps airflow-scheduler airflow-webserver
-docker compose exec -T airflow-scheduler airflow jobs check --job-type SchedulerJob --local
-docker compose exec -T airflow-scheduler airflow config get-value smtp smtp_host
-docker compose exec -T airflow-scheduler airflow config get-value email email_conn_id
+Set-Location C:\repo\Project_DE
+docker compose up -d
 ```
 
-5. Khi thấy `smtp.gmail.com` và `airflow_alerts_gmail`, mở **Airflow → Admin → Connections** rồi tạo hoặc sửa connection có ID `airflow_alerts_gmail`. Chọn loại **SMTP**, máy chủ `smtp.gmail.com`, cổng `587`, Login là địa chỉ gửi, Password là App Password. App Password nhập trực tiếp trong Airflow. [Airflow 2.9.3 — Cấu hình email](https://airflow.apache.org/docs/apache-airflow/2.9.3/howto/email-config.html) · [Google — Tạo App Password](https://support.google.com/accounts/answer/185833)
-6. Chạy lại các ca ở bước 8.1 và đối chiếu Run ID với thư trong hộp thư demo.
+> ⚠️ **Không bao giờ** chạy `docker compose down -v` nếu chưa hiểu rõ: lệnh này **xoá sạch dữ liệu** (Oracle, MinIO, Postgres).
 
-**Xong bước này khi** thư tới đúng kênh đã chọn và Run ID khớp. Nếu DAG đỏ hoặc xanh đúng dự kiến nhưng thư chưa tới, xem log callback của scheduler.
+**Lỗi thường gặp:**
 
-## 9. Bật Superset Reports nếu demo có báo cáo định kỳ
-
-SQL Lab ở bước 6 chỉ cần Superset và Trino. Reports có thêm Redis để chuyển việc, worker để xử lý, beat để lập lịch và Mailpit để nhận thư lab. Việc bật các container chỉ là bước chuẩn bị. Cần có lịch báo cáo được nhóm thiết lập trong Superset để kiểm tra một lần gửi thật. [Cấu hình Superset trong dự án](../infrastructure/superset/superset_config.py) · [Superset Alerts and Reports](https://superset.apache.org/docs/configuration/alerts-reports/)
-
-```powershell
-docker compose up -d redis mailpit superset-worker superset-beat
-docker compose ps -a redis mailpit superset-worker superset-beat
-docker compose logs --tail 50 superset-worker superset-beat
-```
-
-**Xong bước này khi** Redis khỏe, worker và beat đều `Up`, lịch báo cáo có lượt thành công và Mailpit nhận được thư tương ứng. Nếu một service dừng, lưu trạng thái và log rồi báo người phụ trách trước khi đánh dấu đã kiểm tra.
-
-## 10. Ghi kết quả nghiệm thu và dừng lab
-
-| Điều cần lưu | Bằng chứng |
+| Hiện tượng | Cách xử lý |
 |---|---|
-| Triển khai đúng bản | Mã commit, phiên bản Compose, kết quả `config --quiet` và `ps -a`. |
-| Các dịch vụ kết nối được | Kết quả scheduler, worker `ALIVE`, bucket `lakehouse` và số **2 → 2 → 1** của DAG kiểm tra. |
-| Nạp được hai nguồn | Run ID của Bronze, Silver, Gold, số dòng nguồn và kết quả Trino / SQL Lab ở bước 6. |
-| Chạy lại an toàn | Run ID lượt thứ hai, số dòng, số khóa, tổng tiền trước và sau, cùng kết quả audit ở bước 7. |
-| Thông báo và báo cáo định kỳ | Lưu Run ID, trạng thái và bằng chứng nhận thư nếu đã thực hiện bước 8 hoặc 9. |
+| Máy rất chậm, container tự khởi động lại | Thiếu RAM. Xem lại bước 2. Khi chạy pipeline có thể tạm tắt Superset: `docker compose stop superset superset-worker superset-beat` |
+| `port is already allocated` | Cổng bị chương trình khác chiếm. Xem `docs/platform/runbook-ha-tang.md` mục 1 |
+| Trino báo `Authentication failed` | Sai mật khẩu. Xem lại bước 5 |
+| Superset không thấy `Trino - Iceberg` trong SQL Lab | Chưa tích **Expose database in SQL Lab** ở bước 8.6 |
+| Đĩa đầy | `docker builder prune` (xoá cache build, an toàn) |
+| Lỗi khác | Chạy `python infrastructure/scripts/platform_check.py`, rồi tra `docs/platform/runbook-ha-tang.md` |
 
-**Mốc đã kiểm tra trên lab của nhóm** — lượt nạp từ đầu `e2e_both_20261130_150039` có **1.542.392 dòng Oracle, 50.000 dòng CSV và 547.661 dòng Gold**. Lượt chạy lại `e2e_replay_20261130_152852` xác nhận **không thêm dòng bán hàng**. Đây là bằng chứng của bộ dữ liệu lab đã dùng. Bộ mẫu trong hướng dẫn có kết quả dự kiến riêng là **2 dòng Gold**.
+---
 
-| Hiện tượng | Kiểm tra trước |
-|---|---|
-| Cổng bị chiếm hoặc tên container đã có | Chạy `docker ps -a` để xem container đang chiếm cổng hoặc tên. Dùng đúng môi trường riêng đã được cấp. |
-| Init thoát với mã khác `0` | Chạy `docker compose logs --tail 100 airflow-init` hoặc thay bằng `superset-init`. Đọc lỗi đầu tiên trước khi chạy lại. |
-| DAG không hiện hoặc báo lỗi import | Kiểm tra commit, rồi chạy lại `airflow dags list-import-errors` ở bước 3. |
-| Bronze báo `ORA-00942` hoặc không tìm thấy tệp CSV | Quay lại bước 5 để kiểm tra schema Oracle, tên bảng, tên tệp và thư mục. |
-| Silver hoặc Gold chưa xuất hiện | Kiểm tra DAG có đang Paused, task phát tín hiệu đã xanh và DAG có lượt trước đang chạy hay không. Xem Grid trước khi trigger thêm. |
-| Gmail báo `535` hoặc không thấy thư | Kiểm tra Connection ID, tài khoản và App Password. Xem `docker compose logs --tail 100 airflow-scheduler` và log callback. |
-| SQL Lab chưa có kết nối Trino | Kiểm tra đã bật Superset từ Compose của repo, rồi tạo kết nối và bật Expose in SQL Lab theo bước 6. |
+## Phụ lục A. Thử email thông báo của Airflow (khi cần demo)
 
-Khi nghỉ, dùng `docker compose stop`. Khi làm tiếp, mở Docker Desktop rồi chạy `docker compose start` ở cùng thư mục. `docker compose down -v` xóa các volume của stack, gồm dữ liệu Oracle, MinIO và PostgreSQL. [Docker Compose down](https://docs.docker.com/reference/cli/docker/compose/down/) · [Runbook vận hành](lenh-van-hanh-giam-sat.md)
+Hệ thống có sẵn **Mailpit**, một hộp thư giả: mọi email đều hiện tại http://localhost:8025, không gửi ra Internet.
+
+1. Trong Airflow, bật DAG `alert_smoke_test`, rồi bấm **Trigger DAG**. Ô `mode` cho chọn `success`, `failed` hoặc `killed`.
+2. Mở http://localhost:8025. Sẽ thấy thư `[Airflow][SUCCESS] alert_smoke_test` hoặc `[Airflow][FAILED] ...`.
+
+Muốn gửi email thật qua Gmail thì cần tài khoản demo do nhóm cấp:
+1. Trong `.env`, bỏ dấu `#` ở 6 dòng `AIRFLOW_ALERT_SMTP_...` và điền địa chỉ gửi.
+2. Chạy `docker compose up -d airflow-scheduler airflow-webserver`.
+3. Trong Airflow, vào **Admin → Connections**, tạo connection `airflow_alerts_gmail`:
+   - Loại **SMTP**, host `smtp.gmail.com`, cổng `587`.
+   - Login là địa chỉ gửi; Password là **App Password** của Gmail.
+
+## Phụ lục B. Báo cáo định kỳ của Superset
+
+Superset gửi được báo cáo theo lịch nhờ 3 container `redis`, `superset-worker`, `superset-beat`; cả 3 đã được bật ở bước 6. Lịch báo cáo do nhóm tạo trong Superset (**Settings → Alerts & reports**). Thư đến Mailpit (http://localhost:8025).
+
+## Phụ lục C. Các trang web của hệ thống
+
+| Trang | Địa chỉ | Đăng nhập bằng |
+|---|---|---|
+| Airflow (điều khiển pipeline) | http://localhost:8083 | `AIRFLOW_ADMIN_*` trong `.env` |
+| Superset (gõ SQL) | http://localhost:8088 | `SUPERSET_ADMIN_*` trong `.env` |
+| MinIO (kho file) | http://localhost:9001 | `MINIO_ROOT_*` trong `.env` |
+| Spark (xem máy xử lý) | http://localhost:8080 | Không cần |
+| Trino (xem truy vấn) | https://localhost:8082 | Tài khoản Trino ở bước 5 |
+| Mailpit (hộp thư giả) | http://localhost:8025 | Không cần |
+
+## Tài liệu liên quan
+- Hiểu kiến trúc và từng công nghệ: `docs/platform/kien-thuc-data-platform.md`
+- Xử lý sự cố hạ tầng: `docs/platform/runbook-ha-tang.md`
+- Vận hành hằng ngày (sao lưu, RAM, dọn dữ liệu): `docs/platform/van-hanh-platform.md`
+- Chi tiết bảo mật Trino, đổi mật khẩu: `docs/xac-thuc-trino.md`

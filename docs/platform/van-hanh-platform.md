@@ -1,5 +1,7 @@
 # Vận hành phần Data Platform
 
+> Bản đồ toàn bộ hạ tầng (mỗi service để làm gì): [`ban-do-ha-tang.md`](ban-do-ha-tang.md). Xử lý lỗi: [`runbook-ha-tang.md`](runbook-ha-tang.md).
+>
 > Chủ sở hữu: Data Platform. Tài liệu chung `docs/lenh-van-hanh-giam-sat.md` do DE/DO quản lý. File này chỉ gồm thao tác vận hành của các thành phần Platform.
 
 ## 1. Bucket và DB catalog Iceberg (chốt 06/12/2026)
@@ -86,7 +88,15 @@ Kết quả:
 - Không container nào bị OOM hay khởi động lại.
 - Lúc nặng nhất, máy còn 1.1 GB trống và dùng 3 GB swap.
 
-**Máy 12 GB chạy được nhưng sát ngưỡng.** Khi chạy pipeline lớn mà không cần Superset, có thể tạm dừng Superset để có thêm khoảng 0.9 GB:
+**Máy 12 GB chạy được nhưng sát ngưỡng.** Vì phải dùng swap nên log có cảnh báo thật, không phải nhiễu (đo lại 08/12/2026, WSL 8 GB):
+- `oracle-db`: `WARNING: Heavy swapping observed on system in last 5 mins` và `VKTM detected a time stall`.
+- `trino`: `RemoteNodeMemory ... has not returned in ...s` (node chậm trả lời vì bị swap).
+
+Lúc rảnh stack đã dùng khoảng 5.6 GB; khi job Spark chạy, executor 2 GB và driver 1 GB đẩy tổng lên quá 8 GB.
+Vì vậy **cấu hình khuyến nghị là máy 16 GB trở lên (WSL 12 GB)**: tiêu chí "không cảnh báo" chỉ kiểm trên cấu hình này.
+Máy 12 GB vẫn dùng được để học và demo, nhưng chấp nhận hai cảnh báo trên.
+
+Khi chạy pipeline lớn mà không cần Superset, có thể tạm dừng Superset để có thêm khoảng 0.9 GB:
 
 ```bash
 docker compose stop superset superset-worker superset-beat   # tạm dừng
@@ -123,24 +133,19 @@ done
 docker compose up -d --build --remove-orphans
 ```
 
-## 4. `trino-proxy` (cầu nối cho `daily_report` của DataOps)
+## 4. Lối đọc Trino cho DAG và script (HTTPS)
 
-`daily_report` gọi Trino qua HTTP bằng `TRINO_HTTP_URL` và chỉ gửi header `X-Trino-User`. Trino chỉ nhận HTTPS kèm mật khẩu. `trino-proxy` nối hai bên như sau:
-- Chỉ nằm trong `lakehouse_net` và chỉ cho đường `/v1/statement`.
-- Xác thực với Trino bằng `airflow_service` (chỉ đọc `iceberg`). Danh tính client gửi lên bị ghi đè.
+Mọi DAG hoặc script chạy trong Airflow muốn đọc Trino đều đi **một lối duy nhất**: HTTPS cổng 8443, có mật khẩu.
+- Tài khoản: Connection `trino_default` (biến `AIRFLOW_CONN_TRINO_DEFAULT`), user `airflow_service`, chỉ đọc `iceberg`, không thấy `oracle`.
+- Chứng chỉ để kiểm TLS: file ở đường dẫn `TRINO_CA_CERT`.
+- Thư viện `trino` đã có sẵn trong image Airflow.
+- Điều kiện: `.env` có `TRINO_AIRFLOW_PASSWORD` khớp mật khẩu `airflow_service` trong `password.db`.
+- Mẫu code đang chạy thật: biến `TRINO_TRONG_CONTAINER` trong `infrastructure/scripts/platform_check.py` (mục 5–7 của script dùng lối này).
 
-Điều kiện: `.env` có `TRINO_AIRFLOW_PASSWORD` khớp mật khẩu `airflow_service` trong `password.db`. Thiếu biến này thì proxy dừng kèm thông báo lỗi, còn các service khác vẫn chạy.
-
-Kiểm tra:
-
-```bash
-docker compose ps trino-proxy
-docker compose logs --tail 20 trino-proxy
-```
-
-Khi DataOps chuyển `daily_report` sang Connection `trino_default` (HTTPS), gỡ proxy như sau:
-1. Xoá service `trino-proxy` và biến `TRINO_HTTP_URL` trong Compose.
-2. Chạy `docker compose up -d --remove-orphans`.
+**Ngày 07/12/2026: đã gỡ `trino-proxy`.** Proxy là cầu nối HTTP không mật khẩu, chỉ phục vụ DAG `daily_report` của DataOps.
+- Lý do gỡ: đề bài không yêu cầu báo cáo email tự động; Superset Alerts & Reports đã gửi báo cáo; bớt một đường HTTP không mật khẩu và bớt một nơi giữ mật khẩu `airflow_service`.
+- `daily_report` vẫn nằm trong repo và **đang tắt**. Nếu bật lên khi chưa chuyển sang HTTPS thì DAG sẽ lỗi. DataOps có thể bỏ DAG này hoặc chuyển sang lối HTTPS ở trên.
+- Rollback: `git revert` commit gỡ proxy, rồi `docker compose up -d`.
 
 ## 5. Sao lưu & khôi phục
 
@@ -151,6 +156,36 @@ Khi DataOps chuyển `daily_report` sang Connection `trino_default` (HTTPS), g�
 | Postgres: **mọi database** (catalog Iceberg, `airflow`, `superset`, …) và role | Service `pg-backup` chạy `pg_dump -Fc` mỗi 24h. Đặt `BACKUP_DATABASES` nếu muốn giới hạn | 14 ngày (`BACKUP_RETENTION_DAYS`) | `./backups/postgres/<UTC timestamp>/` trên host; vẫn còn khi chạy `down -v` |
 | File dữ liệu và metadata Iceberg trên MinIO | Versioning bucket (`minio-init`) | Bản cũ giữ 7 ngày (ILM) | Trong MinIO |
 | Lịch sử bảng | Snapshot Iceberg | Giữ toàn bộ (chưa có job dọn) | Trong bảng |
+| **Oracle nguồn (schema `LAKEHOUSE`)** | **Không có sao lưu tự động.** Người giữ dữ liệu thật (DE) tự chạy `expdp`, xem mục "Sao lưu Oracle nguồn" ngay dưới | Tuỳ người giữ | Máy của người giữ dữ liệu |
+
+### Sao lưu Oracle nguồn (Data Pump), làm trên máy đang giữ dữ liệu thật
+
+Nhóm chốt **phương án C** ngày 08/12/2026: dữ liệu Oracle thật chỉ nằm trên máy DE; máy khác dùng dữ liệu mẫu hoặc stack thử (`docs/dung-may-moi.md` bước 9). Volume `oracle_data` mất là mất nguồn, nên phải có bản dump để khôi phục.
+
+Các lệnh dưới đây dùng xác thực hệ điều hành (`/ as sysdba` cùng `ORACLE_PDB_SID=XEPDB1`), nên **không gõ mật khẩu vào lệnh** và mật khẩu không lọt vào lịch sử shell. Đã chạy thử trên stack thử ngày 08/12/2026: xuất 4 bảng, 3.425 dòng, mất 91 giây; nhập lại vào schema tạm đủ cả 4 bảng.
+
+```bash
+# 1. Xuất (DB vẫn chạy, chỉ đọc). File nằm trong thư mục DATA_PUMP_DIR của PDB.
+docker compose exec -T -e ORACLE_PDB_SID=XEPDB1 oracle-db bash -c \
+  'expdp \"/ as sysdba\" schemas=LAKEHOUSE directory=DATA_PUMP_DIR dumpfile=lakehouse_src.dmp logfile=lakehouse_src_exp.log reuse_dumpfiles=yes'
+# 2. Chép ra máy, ghi checksum
+F=$(docker compose exec -T oracle-db bash -c 'ls /opt/oracle/admin/XE/dpdump/*/lakehouse_src.dmp')
+docker compose cp "oracle-db:$F" backups/oracle/lakehouse_src_$(date +%Y%m%d).dmp
+sha256sum backups/oracle/lakehouse_src_*.dmp
+```
+
+Diễn tập khôi phục, không đụng dữ liệu thật: nhập vào một schema tạm, đếm dòng, rồi xoá schema tạm.
+
+```bash
+docker compose exec -T -e ORACLE_PDB_SID=XEPDB1 oracle-db bash -c \
+  'impdp \"/ as sysdba\" directory=DATA_PUMP_DIR dumpfile=lakehouse_src.dmp remap_schema=LAKEHOUSE:LAKEHOUSE_KIEMTRA'
+# so số dòng "imported" với "exported" của bước xuất, rồi:
+docker compose exec -T -e ORACLE_PDB_SID=XEPDB1 oracle-db bash -c 'echo "drop user lakehouse_kiemtra cascade;" | sqlplus -s / as sysdba'
+```
+
+Khôi phục thật lên một Oracle **mới, còn trống** (máy khác, hoặc sau khi mất volume): chép file vào thư mục `DATA_PUMP_DIR` bằng `docker compose cp`, rồi chạy lại lệnh `impdp` ở trên nhưng **bỏ** `remap_schema`. User `LAKEHOUSE` đã được image tạo sẵn, nên `impdp` báo `ORA-31684: Object type USER ... already exists`. Lỗi này bỏ qua được.
+
+> File dump chứa toàn bộ dữ liệu nguồn, trong đó có PII của khách hàng. `backups/` nằm trong `.gitignore`. Không chép file dump lên nơi công khai.
 
 ```bash
 docker compose ps pg-backup            # healthy = có bản sao lưu thành công trong 36h qua
@@ -178,7 +213,7 @@ Kết quả đúng: có đủ các namespace `bronze`, `silver`, `quarantine`, `
 
 ```bash
 # 1. Dừng mọi thứ ghi vào catalog (kiểm tra không có DAG đang chạy, xem mục 3)
-docker compose stop airflow-scheduler airflow-webserver trino trino-proxy iceberg-rest superset superset-worker superset-beat
+docker compose stop airflow-scheduler airflow-webserver trino iceberg-rest superset superset-worker superset-beat
 # 2. Nạp lại DB catalog từ bản sao lưu
 TS=<thư mục trong backups/postgres>
 DB=<DB catalog>

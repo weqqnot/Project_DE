@@ -28,7 +28,7 @@ docker system df -v          # chi tiết từng volume
 
 # Hai chỗ hay phình
 docker exec spark-worker du -sh /opt/spark/work          # jar + log mỗi executor (tự dọn sau 1 ngày)
-docker exec airflow-scheduler du -sh /opt/airflow/.ivy2 /tmp
+docker exec airflow-scheduler du -sh /tmp
 ```
 
 **Giao diện web:**

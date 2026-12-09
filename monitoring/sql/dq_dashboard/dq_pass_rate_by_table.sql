@@ -71,7 +71,7 @@ SELECT
     SUM(valid_records) AS valid_records,
     SUM(rejected_records) AS rejected_records,
     ROUND(
-        100.0 * SUM(valid_records) / NULLIF(SUM(total_records), 0),
+        100.0E0 * SUM(valid_records) / NULLIF(SUM(total_records), 0),
         2
     ) AS dq_pass_rate_pct
 FROM records
