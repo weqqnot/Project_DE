@@ -56,6 +56,7 @@ Danh sách file:
 - `./infrastructure/airflow/dags`: thư mục DAG chính.
 - Mount `./tests/dataops_task1/dags` đã gỡ ngày 08/12/2026. DataOps đã xoá các DAG test trong đó. Hai file helper còn lại không có DAG, không ai import, nên Airflow chỉ in `No viable dags retrieved from .../task1_common.py` mỗi lượt quét. Rollback: thêm lại dòng mount.
 - `./infrastructure/trino/.auth/public`: chỉ chứa chứng chỉ CA công khai (do `init-auth.sh` chép ra). **Không** mount `password.db`.
+- Đã bỏ ngày 09/12/2026 vì không dùng: mount `./tests/jobs`, `./tests/gold`, `./tests/silver` (test pytest chạy trên máy host; `tests/dags` gọi `jobs` không được mount vào Airflow) và volume `airflow_ivy` (mục 6). Rollback: thêm lại dòng mount.
 
 ### `oracle-db`
 
@@ -71,13 +72,13 @@ Danh sách file:
 
 ### `minio-init`
 
-- Chạy 1 lần rồi thoát: bật versioning và luật dọn bản cũ cho bucket, tạo user ứng dụng (chi tiết: `init-minio.sh`, mục 8).
+- Chạy 1 lần rồi thoát: tạo bucket (`mc mb --ignore-existing`), bật versioning và luật dọn bản cũ, tạo user ứng dụng (chi tiết: `init-minio.sh`, mục 8). Vì vậy service `minio` không cần `MINIO_DEFAULT_BUCKETS` (đã bỏ ngày 09/12/2026; rollback: thêm lại `MINIO_DEFAULT_BUCKETS: lakehouse`).
 - **`MINIO_APP_BUCKETS`:** các bucket user ứng dụng được dùng, cách nhau dấu phẩy. Phải gồm bucket của `CATALOG_WAREHOUSE`. Ví dụ máy đang dùng bucket `warehouse`: `warehouse,lakehouse`.
 
 ### `postgres`
 
 - **`stop_grace_period: 30s`:** cùng lý do với `oracle-db` (Docker Desktop chỉ chờ khoảng 3 giây), tránh bị kill giữa checkpoint khi đang ghi nhiều. Rollback: xoá dòng.
-- **`AIRFLOW_DB_PASSWORD`, `SUPERSET_DB_PASSWORD`, `ICEBERG_CATALOG_DB_*`:** truyền vào để `init/01-init-databases.sh` tạo user và DB `airflow`, `superset`, `iceberg_catalog_lakehouse` (chỉ chạy lần đầu của volume).
+- **`AIRFLOW_DB_PASSWORD`, `SUPERSET_DB_PASSWORD`, `ICEBERG_CATALOG_DB_PASSWORD`:** truyền vào để `init/01-init-databases.sh` tạo user và DB `airflow`, `superset`, `iceberg_catalog_lakehouse` (chỉ chạy lần đầu của volume). Tên user và DB ghi cứng trong script, nên không truyền biến tên.
 - **Cổng `${POSTGRES_HOST_PORT:-5432}`:** đổi được nếu máy đã có Postgres chiếm 5432.
 - **Healthcheck `pg_isready -h 127.0.0.1`:** kiểm qua TCP, không qua Unix socket. Lần khởi tạo đầu, image chạy một server **tạm** chỉ nghe socket để chạy `init/*.sh`, rồi tắt. Nếu kiểm qua socket, healthcheck báo healthy ở pha tạm (service phụ thuộc khởi động quá sớm), và lần kiểm trùng lúc server tạm tắt sinh log `FATAL: the database system is shutting down`. Rollback: bỏ `-h 127.0.0.1`.
 - **Mạng `bi_net`:** Superset lưu metadata ở DB `superset`.
@@ -145,7 +146,10 @@ Danh sách file:
 
 ### `superset-init`
 
-- Chạy 1 lần: `superset db upgrade`, tạo admin, `superset init`.
+- Chạy 1 lần: `superset db upgrade`, tạo admin, `superset init`, rồi `dang_ky_trino.py` tạo kết nối `Trino - Iceberg` (mục 9).
+- **`volumes`** ghi lại mount `./infrastructure/superset` của `x-superset-common` vì khai báo `volumes` ở service sẽ thay cả danh sách chung, cộng thêm `.auth/public` (chỉ CA công khai) ở `/trino-ca`.
+- Volume `superset_home` đã bỏ ngày 09/12/2026: bên trong chỉ có cache pip; mọi dữ liệu Superset nằm trong Postgres. Máy đã chạy bản cũ có thể xoá volume thừa: `docker volume rm <project>_superset_home <project>_airflow_ivy`.
+- **`TRINO_SUPERSET_PASSWORD`:** mật khẩu `superset_service`, lưu vào Secure extra của kết nối (Superset mã hoá bằng `SUPERSET_SECRET_KEY`).
 - **Chỉ tạo admin khi chưa có** (giống `airflow-init`): gọi lại `create-admin` sẽ in `Error! User already exists` mỗi lần `up`. Rollback: gọi `create-admin` kèm `|| true` như cũ.
 
 ### `superset`
@@ -264,7 +268,6 @@ AIRFLOW_ALERT_SMTP_FROM=your-address@gmail.com
 - **Jar Iceberg, AWS bundle, Oracle JDBC tải sẵn lúc build** vào `/opt/spark-jars`, không tải từ Maven lúc `spark-submit`. Job vẫn chạy khi mất Internet hoặc Maven lỗi. `spark-defaults.conf` nạp qua `spark.jars`; driver (container này) tự gửi jar cho executor.
 - **Kiểm SHA-256** để phát hiện file hỏng hoặc bị thay. Đổi phiên bản: sửa URL và SHA-256 (tính lại từ file đã tải, đối chiếu `.sha1` trên repo1.maven.org), sửa cả `spark.jars`.
 - **Pin `apache-airflow==2.9.3`** để pip không tự nâng major version khi resolve provider. Gói `trino`: client cho DAG/script đọc Trino.
-- **`mkdir /opt/airflow/.ivy2`:** giữ để rollback về `spark.jars.packages`. Tạo sẵn thư mục cho named volume `airflow_ivy` để volume thuộc user `airflow`; nếu không, Docker tạo thư mục với owner root và `spark-submit` không ghi được.
 
 ### `infrastructure/spark/Dockerfile`
 
@@ -296,6 +299,8 @@ Spark nạp file này qua `SPARK_CONF_DIR`; code không đặt cấu hình Spark
 spark.jars.packages=org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1,org.apache.iceberg:iceberg-aws-bundle:1.6.1,com.oracle.database.jdbc:ojdbc11:23.4.0.24.05
 spark.jars.ivy=/opt/airflow/.ivy2
 ```
+
+Cách cũ này cần thêm lại cache Ivy (đã bỏ ngày 09/12/2026 vì không còn dùng): dòng `RUN mkdir -p /opt/airflow/.ivy2` cuối Airflow Dockerfile (để thư mục thuộc user `airflow`), và named volume `airflow_ivy` mount vào `/opt/airflow/.ivy2` trong `x-airflow-common`.
 
 ---
 

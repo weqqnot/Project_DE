@@ -27,5 +27,3 @@ RUN pip install --no-cache-dir \
     "apache-airflow-providers-apache-spark==5.2.1" \
     "pyspark==3.5.5" \
     "trino==0.328.0"
-
-RUN mkdir -p /opt/airflow/.ivy2
