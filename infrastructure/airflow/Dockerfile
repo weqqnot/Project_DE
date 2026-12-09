@@ -35,7 +35,3 @@ RUN pip install --no-cache-dir \
     "apache-airflow-providers-apache-spark==5.2.1" \
     "pyspark==3.5.5" \
     "trino==0.328.0"
-
-# (Giu lai de rollback ve spark.jars.packages) Tao san thu muc cho named volume airflow_ivy de volume thuoc user airflow,
-# neu khong Docker se tao thu muc nay voi owner root va spark-submit khong ghi duoc.
-RUN mkdir -p /opt/airflow/.ivy2

@@ -38,8 +38,7 @@ File này giải thích ý nghĩa các trường (field) được dùng trong `d
 
 ### 2.1. `oracle-db`
 Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeline ingest (Spark/Airflow) đọc dữ liệu đưa vào lakehouse.
-- Image `lakehouse-oracle-xe:21-slim` build từ `infrastructure/oracle/Dockerfile` (gốc `gvenzl/oracle-xe:21-slim`). Dockerfile chỉ đặt lại quyền setuid cho `oradism`; thiếu quyền này Oracle báo ORA-00800 mỗi lần khởi động.
-- `infrastructure/oracle/startdb/` chạy mỗi lần khởi động để tắt các cảnh báo không áp dụng cho container (`_disable_image_check`, `dispatchers`).
+- Image `gvenzl/oracle-xe:21-slim` dùng nguyên bản. Alert log có vài lỗi nội bộ của XE trong container (ORA-00800, ORA-00600 `OSDEP_INTERNAL`), không ảnh hưởng ingestion; xem `docs/platform/nghiem-thu/canh-bao-duoc-chap-nhan.md`.
 - `stop_grace_period: 60s`: Docker Desktop mặc định chỉ chờ khoảng 3 s rồi kill, Oracle cần thời gian `shutdown immediate`.
 - `healthcheck` dùng chính script `healthcheck.sh` có sẵn trong image `gvenzl/oracle-xe`.
 - Bảng nguồn không tự tạo khi container khởi động: nạp 4 bảng mẫu theo [dung-may-moi.md](dung-may-moi.md) mục 7.1.
@@ -48,7 +47,7 @@ Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeli
 ### 2.2. `minio`
 Object storage tương thích S3, đóng vai trò **warehouse layer** vật lý cho Iceberg (nơi lưu data file + metadata file thực tế). Dùng image `bitnamilegacy/minio` (image gốc `minio/minio`/`minio/mc` trên Docker Hub đã bị MinIO Inc. khoá pull công khai).
 - Không cần khai báo `command` — entrypoint của image Bitnami tự chạy MinIO server với cổng mặc định 9000 (API) và 9001 (console).
-- `MINIO_DEFAULT_BUCKETS: lakehouse`: image tự tạo sẵn bucket này lúc khởi động (dùng `mc` được bundle sẵn trong image), **không cần container `mc` riêng** như thiết kế ban đầu.
+- Bucket `lakehouse` do `minio-init` tạo (`mc mb --ignore-existing`, theo `MINIO_APP_BUCKETS`), cùng lúc bật versioning, ILM và tạo user ứng dụng.
 - `MINIO_BROWSER: "on"`: image Bitnami **mặc định tắt web console** (`MINIO_BROWSER=off`, khác hành vi image gốc) — không set biến này thì cổng 9001 vẫn mở nhưng trả về rỗng (empty reply), không có UI.
 - `healthcheck` dùng `mc ready local` — `mc` có sẵn trong image Bitnami, hiểu alias đặc biệt `local` để tự kiểm tra chính MinIO đang chạy trong cùng container.
 - Volume mount vào `/bitnami/minio/data` (đường dẫn data mặc định của image Bitnami, khác với image gốc dùng `/data`).
@@ -63,7 +62,7 @@ Database quan hệ dùng làm **metadata store chung** cho 3 thành phần: meta
 Iceberg REST Catalog — service trung gian quản lý **metadata của table Iceberg** (schema, snapshot, partition...), được Spark và Trino cùng gọi tới để biết cấu trúc/đọc-viết table.
 - Biến `CATALOG_*` được image đổi thành catalog property (`CATALOG_S3_PATH__STYLE__ACCESS` → `s3.path-style-access`). `CATALOG_CATALOG__IMPL=...JdbcCatalog`: lưu catalog trong Postgres thay vì trong bộ nhớ.
 - `CATALOG_URI`: connection string tới DB `iceberg_catalog_lakehouse` trên Postgres (tạo bởi `infrastructure/postgres/init/01-init-databases.sh`).
-- `CATALOG_WAREHOUSE`: đường dẫn S3 gốc (`s3://lakehouse/`) nơi data file thực tế được ghi — chính là bucket được MinIO tự tạo lúc khởi động (`MINIO_DEFAULT_BUCKETS`). Spark/Trino không cần khai báo lại warehouse vì location của table do server cấp.
+- `CATALOG_WAREHOUSE`: đường dẫn S3 gốc (`s3://lakehouse/`) nơi data file thực tế được ghi — chính là bucket do `minio-init` tạo. Spark/Trino không cần khai báo lại warehouse vì location của table do server cấp.
 - `CATALOG_IO__IMPL` + `CATALOG_S3_*` + khối `x-s3-env` (`AWS_*`): server tự ghi `metadata.json` lên MinIO nên cần cấu hình S3 riêng. Endpoint `/v1/config` của image trả về rỗng, tức không đẩy cấu hình S3 xuống client — Spark và Trino vẫn phải có `s3.endpoint`/`path-style-access` của mình.
 - Phải chờ cả `postgres` (có DB để lưu catalog) và `minio` (bucket đã tồn tại) healthy.
 
@@ -96,7 +95,7 @@ Ba container cùng dùng 1 image Airflow (build qua `infrastructure/airflow/Dock
 
 ### 2.8. `superset-init` / `superset`
 Hai container cùng image Superset (build qua `infrastructure/superset/Dockerfile` thành `lakehouse-superset:3.1.0`), mô hình init-job + service tương tự Airflow:
-- **`infrastructure/superset/Dockerfile`**: image gốc `apache/superset:3.1.0` **không có sẵn driver kết nối Trino** (chỉ có `PyHive`, một driver khác không tương thích) — nếu dùng thẳng image gốc, tạo database connection kiểu Trino trong Superset UI sẽ báo lỗi `Could not load database driver: TrinoEngineSpec`. Dockerfile cài thêm `trino` và `sqlalchemy-trino` (pin phiên bản) để đăng ký đúng dialect SQLAlchemy cho Trino, cài `google-auth` để hết lỗi dialect gsheets có sẵn trong image, và thêm `exec` trước `gunicorn` để Superset tắt êm khi dừng stack.
+- **`infrastructure/superset/Dockerfile`**: image gốc `apache/superset:3.1.0` **không có sẵn driver kết nối Trino** (chỉ có `PyHive`, một driver khác không tương thích) — nếu dùng thẳng image gốc, tạo database connection kiểu Trino trong Superset UI sẽ báo lỗi `Could not load database driver: TrinoEngineSpec`. Dockerfile cài thêm `trino` và `sqlalchemy-trino` (pin phiên bản) để đăng ký đúng dialect SQLAlchemy cho Trino, và thêm `exec` trước `gunicorn` để Superset tắt êm khi dừng stack.
 - **`superset-init`**: chạy `superset db upgrade` (tạo/migrate schema metadata của Superset trong Postgres), `superset fab create-admin` (tạo user admin), `superset init` (tạo role/permission mặc định). Chạy xong thì thoát.
 - **`superset`**: service chạy thật, expose UI qua cổng `8088`, chỉ start sau khi `superset-init` hoàn tất thành công.
 - `DATABASE_*`: các biến mà image Superset dùng để tự sinh connection string tới Postgres (DB `superset`) cho metadata của chính Superset — khác với các connection mà người dùng sẽ khai báo trong UI để Superset query dữ liệu qua Trino.

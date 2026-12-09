@@ -1,4 +1,4 @@
-"""Tìm mốc đã nạp (watermark), để lần sau chỉ đọc dữ liệu mới hơn mốc này."""
+"""Tìm giá trị watermark đã xử lý đến đâu, rồi dùng giá trị đó để lần sau chỉ đọc các dòng mới hơn"""
 
 from functools import reduce
 
@@ -9,10 +9,8 @@ from common.logger import get_logger
 
 logger = get_logger(__name__)
 
-
+#Lấy giá trị thời điểm lớn nhất của một cột
 def get_table_max(spark: SparkSession, full_table: str, column: str, condition: str = "true"):
-    """Lấy giá trị lớn nhất của một cột, chỉ tính các dòng thỏa điều kiện.
-    Bảng chưa có hoặc không có dòng nào thì trả về None."""
     if not spark.catalog.tableExists(full_table):
         logger.info(f"Chưa có bảng {full_table}")
         return None
@@ -21,19 +19,12 @@ def get_table_max(spark: SparkSession, full_table: str, column: str, condition: 
     logger.info(f"Mốc đã nạp của {full_table}.{column}: {value}")
     return value
 
-
+#Lấy mốc mới nhất
 def get_last_watermark(spark: SparkSession, full_table: str, watermark_column: str, source_system: str):
-    """Mốc của một nguồn (oracle | csv) trong bảng Bronze dùng chung, vd lakehouse.bronze.customers."""
     return get_table_max(spark, full_table, watermark_column, f"_source_system = '{source_system}'")
 
-
+#Lấy mốc của bảng Silver
 def get_silver_watermarks(spark: SparkSession, silver_table: str, quarantine_table: str, watermark_column: str) -> dict:
-    """Mốc của một bảng Silver theo từng nguồn, vd {"oracle": <mốc>, "csv": <mốc>}.
-    Nguồn chưa nạp lần nào thì không có trong kết quả.
-
-    Tính cả dòng lỗi trong Quarantine, để dòng lỗi không bị đọc lại. Bảng Quarantine dùng chung cho
-    mọi bảng Silver nên chỉ lấy dòng lỗi của đúng bảng này, nếu không sẽ lấy nhầm mốc của bảng khác.
-    """
     columns = ["_source_system", watermark_column]
     loaded = []  # các dòng đã xử lý: dòng đúng (Silver) + dòng lỗi của bảng này (Quarantine)
     if spark.catalog.tableExists(silver_table):
@@ -52,8 +43,8 @@ def get_silver_watermarks(spark: SparkSession, silver_table: str, quarantine_tab
     return watermarks
 
 
+# lấy dòng mới trong oracle
 def build_incremental_predicate(watermark_column: str, last_value) -> str | None:
-    """Tạo điều kiện WHERE cho Oracle để chỉ lấy dòng mới. Chưa có mốc thì trả về None."""
     if last_value is None:
         return None
     value = last_value.strftime("%Y-%m-%d %H:%M:%S.%f")

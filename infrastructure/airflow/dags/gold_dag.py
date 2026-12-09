@@ -2,14 +2,14 @@
 
 - Được điều phối bởi Master DAG `full_pipeline_DAG` (nên để `schedule=None`, không tự chạy theo lịch).
 - Thứ tự phụ thuộc các bảng Dim & Fact:
-    `[gold_dim_products, gold_dim_stores, gold_dim_date] >> gold_fact_sales >> gold_dim_customers >> done`
+    `[gold_dim_products, gold_dim_stores, gold_dim_date, gold_dim_customers] >> gold_fact_sales
+        >> gold_agg_customer_segment >> done`
   Giải thích:
-    1. `dim_products`, `dim_stores`, `dim_date` là các bảng chiều độc lập, chạy trước để cung cấp
-       surrogate key cho `fact_sales`.
-    2. `fact_sales` chạy sau khi các chiều tham chiếu trên đã sẵn sàng.
-    3. `dim_customers` đặt sau `fact_sales` vì theo code hiện tại (`src/serving/tables/dim_customers.py`),
-       phân khúc khách hàng (`BR-12`) được tính toán trực tiếp từ `gold.fact_sales`.
-- Cuối DAG phát Dataset `lakehouse://gold` qua `done_task("sales", "gold")` để `daily_report` tự chạy.
+    1. 4 bảng chiều chỉ đọc Silver, độc lập với nhau, chạy trước `fact_sales` (fact tham chiếu dim).
+    2. `fact_sales` chạy sau khi các chiều đã sẵn sàng.
+    3. `agg_customer_segment` (số đơn, doanh thu trọn đời, phân khúc BR-12) đọc `gold.fact_sales`
+       nên chạy sau fact.
+- Cuối DAG phát Dataset `lakehouse://gold` qua `done_task("sales", "gold")`.
 """
 
 from airflow import DAG
@@ -27,10 +27,12 @@ with DAG(
     dim_stores = gold_task("dim_stores")
     dim_date = gold_task("dim_date")
 
+    dim_customers = gold_task("dim_customers")
+
     fact_sales = gold_task("fact_sales")
-    
+    agg_customer_segment = gold_task("agg_customer_segment")  # BR-12: đọc gold.fact_sales
 
     done = done_task("sales", "gold")
 
-    # Các dim nền tảng chạy trước -> fact_sales -> dim_customers (BR-12 đọc từ fact_sales) -> done
-    [dim_products, dim_stores, dim_date] >> fact_sales >> done
+    # Các dim chạy trước -> fact_sales -> agg_customer_segment -> done
+    [dim_products, dim_stores, dim_date, dim_customers] >> fact_sales >> agg_customer_segment >> done

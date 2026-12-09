@@ -3,15 +3,12 @@ from uuid import uuid4
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
-# Thông tin lần nạp: được cập nhật khi SCD2 nhận lại dòng có nội dung không đổi
 INGEST_COLUMNS = ["_ingested_at", "_batch_code", "_batch_id", "_source_file"]
 
 
-# ---------- Dùng chung ----------
-
+#merge dòng 
 def _merge(spark: SparkSession, source: DataFrame, target_table: str, on: str,
            update_set: str = "*", update_when: str = "true") -> None:
-    """Dòng đã có (khớp điều kiện `on`) thì cập nhật nếu thỏa `update_when`, chưa có thì thêm mới."""
     view = f"_merge_src_{uuid4().hex[:8]}"
     source.createOrReplaceTempView(view)
     try:
@@ -27,9 +24,8 @@ def _merge(spark: SparkSession, source: DataFrame, target_table: str, on: str,
     finally:
         spark.catalog.dropTempView(view)
 
-
+# Lấy bản ghi snapshot mới nhất phục vụ cho việc rollback table
 def latest_snapshot_id(spark: SparkSession, full_table: str) -> int | None:
-    """Lấy snapshot (phiên bản) đang dùng của bảng Iceberg. None = bảng chưa được ghi lần nào."""
     row = spark.sql(f"SELECT snapshot_id FROM {full_table}.refs WHERE name = 'main'").first()
     return row["snapshot_id"] if row else None
 
@@ -48,8 +44,6 @@ def rollback_table(spark: SparkSession, full_table: str, snapshot_id: int | None
 # ---------- Bronze ----------
 
 def write_bronze(df: DataFrame, target_table: str, source_system: str, first_load: bool) -> None:
-    """Ghi vào bảng Bronze đã tạo sẵn từ DDL. Bảng dùng chung cho mọi nguồn (phân biệt bằng _source_system).
-    first_load: lần nạp đầu của nguồn này -> chỉ thay dữ liệu cũ của chính nguồn đó; còn lại thêm vào cuối."""
     if first_load:
         df.writeTo(target_table).overwrite(F.col("_source_system") == source_system)
     else:
@@ -71,18 +65,6 @@ def merge_silver(spark: SparkSession, df: DataFrame, target_table: str, key: str
 
 
 def merge_scd2(spark: SparkSession, new: DataFrame, target_table: str, key: str, tracked: list[str]) -> int:
-    """Ghi bảng có giữ lịch sử (SCD2): mỗi mã có nhiều phiên bản, phân biệt bằng valid_from.
-    `new` phải có sẵn cột valid_from. Trả về số dòng đã ghi.
-
-    Ví dụ ngày 15/03 mới nhận tin khách đã chuyển sang Hải Phòng từ 20/02:
-
-        city        valid_from  valid_to  is_current
-        Hà Nội      01/01       20/02     false        <- sửa valid_to
-        Hải Phòng   20/02       10/03     false        <- thêm mới
-        Đà Nẵng     10/03       NULL      true         <- không đổi
-
-    key: cột mã, vd customer_id. tracked: các cột thay đổi thì sinh phiên bản mới.
-    """
     target = spark.table(target_table)
     old = target.join(new.select(key).distinct(), key, "left_semi")
 
@@ -153,7 +135,6 @@ def _set_validity(versions: DataFrame, key: str) -> DataFrame:
 
 
 def write_quarantine(spark: SparkSession, rejects: DataFrame, quarantine_table: str, table_rejects: str) -> None:
-    """Thêm các dòng lỗi vào bảng Quarantine. table_rejects: tên bảng Silver của các dòng này, vd sales."""
     rejects.withColumns({
         "table_rejects": F.lit(table_rejects),
         "_quarantined_at": F.current_timestamp(),

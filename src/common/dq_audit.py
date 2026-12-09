@@ -1,19 +1,4 @@
-"""Ghi kết quả kiểm tra chất lượng dữ liệu cấp bảng / batch vào `lakehouse.audit.dq_check_results`.
-
-Khác common/dq.py (luật theo từng dòng -> quarantine), module này ghi chỉ số tổng hợp mỗi lần chạy:
-trùng khóa (DQ-06), bản hiện tại (DQ-07) và đối soát / control totals (DQ-08).
-
-- 1 dòng = 1 check x 1 bảng x 1 batch (sheet audit_dq_check_results).
-- status: PASS | WARN | FAIL. Mặc định suy từ rows_failed: 0 -> PASS; > 0 -> FAIL nếu severity
-  ERROR / BLOCKER, ngược lại WARN. Check có ngưỡng truyền `passed` để tự quyết.
-- Job gọi raise_if_failed(bảng) sau khi ghi check -> task Airflow FAILED, dừng các bảng phụ thuộc.
-
-Cách dùng:
-    dq = DqAuditLogger(ctx)
-    dq.add(layer="silver", table_name=t, rule_code="DQ-06", check_name="duplicate_pk_in_target",
-           severity=ERROR, metric_name="duplicate_keys", actual=0, rows_checked=n, rows_failed=0)
-    dq.raise_if_failed(t)
-    dq.flush(spark)   # gọi trước spark.stop(), cạnh run_log.flush
+"""Ghi kết quả kiểm tra chất lượng dữ liệu cấp bản/batch vào `lakehouse.audit.dq_check_results`
 """
 
 import json
@@ -70,8 +55,6 @@ def _is_number(v) -> bool:
 
 
 def _sql_literal(v) -> str:
-    """Literal Spark SQL; chuỗi escape backslash + nháy đơn. Dùng INSERT ... VALUES thay vì
-    createDataFrame để không phụ thuộc pickle Python (chạy được cả trong test local)."""
     if v is None:
         return "NULL"
     if isinstance(v, float):

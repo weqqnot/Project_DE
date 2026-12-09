@@ -134,7 +134,7 @@ class BaseGold:
     def changed_rows(self, built: DataFrame, record: TableRunRecord) -> DataFrame:
         """Giữ các dòng mới hoặc khác bảng đích (so mọi cột trừ _gold_loaded_at; NULL so như bằng nhau).
 
-        Vd dim_customers tính lại 6 khách nhưng chỉ 2 khách đổi phân khúc -> trả 2 dòng.
+        Vd agg_customer_segment tính lại 6 khách nhưng chỉ 2 khách đổi phân khúc -> trả 2 dòng.
         Dòng không đổi không bị ghi lại, nên _gold_loaded_at = lần cuối dòng đó thay đổi.
         """
         types = {f.name: f.dataType for f in self.spark.table(self.target).schema}
@@ -262,7 +262,7 @@ def parse_args(table_names: list[str]) -> argparse.Namespace:
 
 
 def main() -> None:
-    configs = load_table_configs(CONFIG_PATH)  # đúng thứ tự trong yaml: dim trước, fact sau, dim_customers cuối
+    configs = load_table_configs(CONFIG_PATH)  # đúng thứ tự trong yaml: dim trước, fact sau, agg_customer_segment cuối
     args = parse_args([cfg["name"] for cfg in configs])
 
     ctx = RunContext.from_args(args, job_name="gold_runner")
@@ -279,7 +279,7 @@ def main() -> None:
             if name not in args.tables:
                 continue
 
-            # Vd fact_sales lỗi thì không chạy dim_customers, tránh tính sai phân khúc khách
+            # Vd fact_sales lỗi thì không chạy agg_customer_segment, tránh tính sai phân khúc khách
             failed_deps = [dep for dep in cfg["depends_on"] if dep in failed_tables]
             if failed_deps:
                 logger.error(f"[{name}] Bỏ qua vì bảng cần có trước bị lỗi: {failed_deps}")

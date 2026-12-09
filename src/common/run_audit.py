@@ -1,11 +1,4 @@
-"""Ghi nhật ký chạy vào bảng lakehouse.audit.etl_run_log: mỗi bảng được nạp là một dòng.
-
-Cách dùng:
-    run_log = RunAuditLogger(ctx)
-    with run_log.track(...) as record:    # bắt đầu theo dõi một bảng
-        record.rows_written = 100         # ghi lại kết quả
-    run_log.flush(spark)                  # cuối job: ghi tất cả vào bảng nhật ký
-"""
+"""Ghi log chạy vào bảng lakehouse.audit.etl_run_log"""
 
 import argparse
 import uuid
@@ -21,7 +14,7 @@ from common.logger import get_logger
 
 logger = get_logger(__name__)
 
-# DDL: src/sql/ddl/audit/etl_run_log.sql
+
 RUN_LOG_TABLE = "lakehouse.audit.etl_run_log"
 
 

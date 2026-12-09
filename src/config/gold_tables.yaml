@@ -49,6 +49,15 @@ tables:
     reconcile_by: [_source_system]
     enabled: true
 
+  - name: dim_customers
+    job_class: serving.tables.dim_customers.DimCustomers
+    sources: [silver.customers]
+    primary_key: customer_id
+    reconcile_with: silver.customers
+    reconcile_filter: is_current
+    reconcile_by: [_source_system]
+    enabled: true
+
   - name: fact_sales
     job_class: serving.tables.fact_sales.FactSales
     sources: [silver.sales, silver.products]
@@ -59,12 +68,12 @@ tables:
     reconcile_by: [_source_system]
     reconcile_sum: [quantity]
     reconcile_severity: BLOCKER
-    depends_on: [dim_date, dim_products, dim_stores]
+    depends_on: [dim_date, dim_products, dim_stores, dim_customers]
     enabled: true
 
-  # Cần fact_sales để tính customer_segment (số đơn, doanh thu trọn đời)
-  - name: dim_customers
-    job_class: serving.tables.dim_customers.DimCustomers
+  # Đọc fact_sales để tính số đơn, doanh thu trọn đời và phân khúc (BR-12), nên chạy sau fact
+  - name: agg_customer_segment
+    job_class: serving.tables.agg_customer_segment.AggCustomerSegment
     sources: [silver.customers, gold.fact_sales]
     primary_key: customer_id
     reconcile_with: silver.customers

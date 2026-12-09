@@ -51,13 +51,19 @@ ORA-08 | oracle-alert | ^ORA-27167: Attempt to determine if Oracle binary image 
 ORA-09 | oracle-alert | ^ORA-2730[0-3]: (OS system dependent operation:parse_df failed|OS failure message: No such file or directory|failure occurred at: parse failed|additional information: Filesystem) | chap-nhan | sau:^ORA-27167:
 ORA-10 | oracle-alert | ^Image consistency checking encountered an error, checking disabled$ | chap-nhan
 
-# --- Oracle: alert log, CHI lan khoi dong dau cua volume moi (truoc khi startdb dat _disable_image_check) ---
-ORA-11 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_ora_\d+\.trc(  \(incident=\d+\))?:$ | chap-nhan | ke-tiep:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
+# --- Oracle: alert log, moi lan khoi dong (da go script startdb ngay 09/12) ---
+ORA-11 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/(trace/XE_ora_\d+|incident/incdir_\d+/XE_ora_\d+_i\d+)\.trc(  \(incident=\d+\))?:$ | chap-nhan | ke-tiep:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
 ORA-12 | oracle-alert | ^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\], \[\], \[\] | chap-nhan
 ORA-13 | oracle-alert | ^ORA-27302: failure occurred at: skgpiidcompa$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
 ORA-14 | oracle-alert | ^See Note 411\.1 at My Oracle Support for error and packaging details\.$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
 ORA-15 | oracle-alert | ^WARNING: Oracle dynamic library mismatch detected\. ¦ Libraries of new process does not match libraries which started instance | chap-nhan
 ORA-16 | oracle-alert | ^Warning: Shared server clients will not be able to connect because SHARED_SERVERS is 0$ | chap-nhan
+
+# --- Oracle: oradism khong setuid root trong image gvenzl (da go image dan xuat ngay 09/12) ---
+ORA-20 | oracle-db,oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_(vktm|lgwr)_\d+\.trc(  \(incident=\d+\))?( \(PDBNAME=[^)]+\))?:$ | chap-nhan | ke-tiep:^ORA-00800: soft external error, arguments: \[Set Priority Failed\]
+ORA-21 | oracle-db,oracle-alert | ^ORA-00800: soft external error, arguments: \[Set Priority Failed\] | chap-nhan
+ORA-22 | oracle-db,oracle-alert | ^Error attempting to elevate (VKTM|LGWR)'s priority: no further priority changes will be attempted | chap-nhan
+ORA-23 | oracle-db,oracle-alert | ^Warning: VKTM detected a backward time drift\. | chap-nhan
 
 # --- Oracle: alert log, XE khong co kho ban va (OPatch inventory) ---
 ORA-17 | oracle-alert | ^Unable to obtain current patch information due to error: 20013 | chap-nhan
@@ -70,6 +76,16 @@ ORA-19 | oracle-db,oracle-alert | ^Warning: VKTM detected a (forward time drift|
 # --- Superset ---
 SS-01 | superset | SupersetErrorsException ¦ Traceback \(most recent call last\):.* ¦ superset\.exceptions\.SupersetErrorsException: \[SupersetError\(message='trino error: Access Denied: Cannot access catalog oracle' | chap-nhan
 SS-02 | superset | WARNING:root:Class 'werkzeug\.local\.LocalProxy' is not mapped$ | chap-nhan
+SS-03 | superset | Unable to load SQLAlchemy dialect .*No module named 'google' | chap-nhan
+SS-04 | superset,superset-worker,superset-beat,superset-init | Using the in-memory storage for tracking rate limits | chap-nhan
+
+# --- Go tham so chi de bot canh bao (09/12), giai thich: canh-bao-duoc-chap-nhan.md muc "Chap nhan de giu cau hinh gon" ---
+TRINO-04 | trino | WARNING: (A Java agent has been loaded dynamically|If a serviceability tool is (not )?in use|Dynamic loading of agents will be disallowed by default) | chap-nhan
+SPARK-04 | airflow-task | Truncated the string representation of a plan | chap-nhan
+AF-02 | airflow-task,airflow-scheduler,airflow-dag-processor | DeprecationWarning: This process \(pid=\d+\) is multi-threaded, use of fork\(\) may lead to deadlocks | chap-nhan
+AF-03 | airflow-webserver | \[ERROR\] Worker \(pid:\d+\) was sent SIGTERM! | chap-nhan
+AF-04 | airflow-task,airflow-scheduler,airflow-dag-processor | section/key \[smtp/smtp_user\] not found in config | chap-nhan
+AF-05 | airflow-task,airflow-scheduler,airflow-dag-processor | Fetching SMTP credentials from configuration variables will be deprecated | chap-nhan
 
 # --- Airflow ---
 AF-01 | airflow-init | No user yet created, use flask fab command to do it | chap-nhan

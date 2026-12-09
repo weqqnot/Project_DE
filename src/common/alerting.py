@@ -25,7 +25,6 @@ from airflow.utils.email import send_email
 logger = logging.getLogger("dataops.alerting")
 
 RECIPIENTS_VARIABLE = "dataops_alert_recipients"
-SMTP_CONN_ID = "smtp_default"
 TELEGRAM_TOKEN_VAR = "telegram_bot_token"
 TELEGRAM_CHAT_ID_VAR = "telegram_chat_id"
 SLACK_WEBHOOK_VAR = "slack_webhook_url"
@@ -60,7 +59,7 @@ def get_email_recipients() -> list[str]:
 
 
 def send_to_email(subject: str, html_content: str) -> bool:
-    """Gửi cảnh báo qua Email dùng cấu hình SMTP của Airflow."""
+    """Gửi cảnh báo qua Email dùng cấu hình SMTP của Airflow (connection lấy từ [email] email_conn_id)."""
     recipients = get_email_recipients()
     if not recipients:
         return False
@@ -69,7 +68,6 @@ def send_to_email(subject: str, html_content: str) -> bool:
             to=recipients,
             subject=subject,
             html_content=html_content,
-            conn_id=SMTP_CONN_ID,
         )
         return True
     except Exception as exc:

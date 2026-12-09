@@ -72,7 +72,7 @@ Hệ thống Data Lakehouse giải quyết bài toán này bằng cách:
 | Trong phạm vi **[Đã triển khai]** | Ngoài phạm vi hoặc **[Chưa triển khai]** |
 |---|---|
 | Hai nguồn (Oracle, CSV) cho bốn thực thể: customers, stores, products, sales | Thu thập thời gian thực, CDC dựa trên log, phát hiện xóa cứng ở nguồn |
-| Các vùng dữ liệu Bronze, Silver, Quarantine, Gold Core (4 dimension + 1 fact), Audit | Năm data mart tổng hợp ở Gold (thiết kế cho giai đoạn 2) |
+| Các vùng dữ liệu Bronze, Silver, Quarantine, Gold Core (4 dimension + 1 fact + 1 bảng tổng hợp khách hàng), Audit | Năm data mart tổng hợp ở Gold (thiết kế cho giai đoạn 2) |
 | Điều phối hằng ngày bằng Airflow, phụ thuộc chéo giữa các pipeline qua Dataset | Cơ chế tự xử lý lại (replay) dữ liệu trong Quarantine |
 | Truy vấn qua Trino, khai thác qua Superset SQL Lab | Dashboard (Superset chỉ dùng làm SQL Lab và xuất dữ liệu) |
 | Email thông báo kết quả từng lượt chạy pipeline | Che dữ liệu cá nhân (masking), báo cáo định kỳ tự động |
@@ -222,7 +222,6 @@ flowchart TB
     V2[("minio_data")] --- MINIO
     V3[("postgres_data")] --- PG
     V4[("superset_home")] --- SU
-    V5[("airflow_ivy<br/>cache thư viện Spark")] --- AS
     B1[/"Thư mục CSV của host<br/>mount chỉ-đọc"/] --- AS
     B1 --- SW
     B2[/"Log Airflow ra host"/] --- AS
@@ -285,7 +284,6 @@ Scheduler và Trino chỉ khởi động khi catalog đã trả lời được, 
 | postgres_data | Metadata Airflow, Superset và **danh mục bảng Iceberg** | Mất lịch sử chạy, cấu hình Superset, và catalog không còn biết bảng nào tồn tại dù file vẫn nằm trên MinIO |
 | oracle_data | Dữ liệu hệ nguồn mẫu | Mất dữ liệu nguồn |
 | superset_home | Dữ liệu runtime của Superset | Mất cache và tài nguyên runtime |
-| airflow_ivy | Cache thư viện Spark | Tải lại thư viện ở lần chạy sau |
 
 Danh mục bảng (PostgreSQL) và dữ liệu bảng (MinIO) nằm ở hai volume khác nhau, nên mọi phương án sao lưu phải chụp cả hai một cách nhất quán. Hệ thống chưa có cơ chế sao lưu tự động cho các volume này (§10.6).
 
@@ -346,6 +344,7 @@ flowchart LR
         DS["dim_stores"]
         FS["fact_sales"]
         DC["dim_customers"]
+        AG["agg_customer_segment"]
     end
 
     A["audit.etl_run_log<br/>audit.dq_check_results"]
@@ -365,7 +364,8 @@ flowchart LR
     SS --> DS
     SSA & SS --> DD
     SSA & SP --> FS
-    SC & FS --> DC
+    SC --> DC
+    SC & FS --> AG
     B & SV & G -.->|"nhật ký, kết quả DQ"| A
     G & SV & Q & A --> T
 ```
@@ -373,7 +373,7 @@ flowchart LR
 ### 4.2. Diễn tiến một chu kỳ xử lý
 
 1. Ba pipeline dữ liệu danh mục (customers, stores, products) chạy theo lịch hằng ngày. Mỗi pipeline nạp Bronze từ Oracle, rồi từ CSV, xử lý Silver, xây dimension Gold tương ứng (nếu có) và phát tín hiệu hoàn thành.
-2. Khi đủ ba tín hiệu, pipeline sales chạy: nạp Bronze từ hai nguồn, xử lý Silver (tra khóa ngoại trên Silver của ba thực thể danh mục), rồi lần lượt xây `dim_date`, `fact_sales`, `dim_customers`.
+2. Khi đủ ba tín hiệu, pipeline sales chạy: nạp Bronze từ hai nguồn, xử lý Silver (tra khóa ngoại trên Silver của ba thực thể danh mục), rồi lần lượt xây `dim_date`, `fact_sales`, `agg_customer_segment`.
 3. Mọi job ghi nhật ký chạy; job Silver và Gold ghi thêm kết quả kiểm tra chất lượng.
 4. Người dùng truy vấn Gold, Silver, Quarantine và Audit qua Superset SQL Lab; Superset chuyển câu SQL xuống Trino, Trino lấy metadata từ catalog và đọc file trên MinIO.
 
@@ -482,10 +482,10 @@ Mỗi dòng cách ly chứa: định danh SHA-256 tính từ bảng nguồn và 
 
 | Khía cạnh | Thiết kế |
 |---|---|
-| **Mục đích** | Mô hình hình sao phục vụ phân tích (Gold Core): 1 fact và 4 dimension, thước đo và phân khúc tính sẵn |
-| **Đầu vào** | Phiên bản hiện hành của Silver danh mục; silver.sales; toàn bộ lịch sử giá của silver.products; gold.fact_sales (cho dim_customers) |
+| **Mục đích** | Mô hình hình sao phục vụ phân tích (Gold Core): 1 fact, 4 dimension và 1 bảng tổng hợp khách hàng; thước đo và phân khúc tính sẵn |
+| **Đầu vào** | Phiên bản hiện hành của Silver danh mục; silver.sales; toàn bộ lịch sử giá của silver.products; gold.fact_sales (cho agg_customer_segment) |
 | **Lưu trữ** | Iceberg format v2, MERGE/UPDATE/DELETE ở chế độ **copy-on-write** (tối ưu cho phía đọc là Trino); fact phân vùng theo tháng ngày đặt hàng; dimension không phân vùng |
-| **Đầu ra** | gold.dim_date, gold.dim_products, gold.dim_stores, gold.fact_sales, gold.dim_customers |
+| **Đầu ra** | gold.dim_date, gold.dim_products, gold.dim_stores, gold.dim_customers, gold.fact_sales, gold.agg_customer_segment |
 
 **Phương thức xử lý** — hai chế độ ghi, cả hai đều MERGE theo khóa chính và không ghi đè cả bảng:
 
@@ -500,7 +500,7 @@ Bảng đích còn rỗng thì dữ liệu được append trực tiếp, không
 
 - Dimension ở Gold là **SCD1** (chỉ phiên bản hiện hành); lịch sử nằm ở Silver.
 - Dimension giữ cả bản ghi đã xóa mềm để không làm gãy quan hệ từ fact; fact giữ cờ xóa mềm, các phép tổng hợp tự lọc khi cần.
-- `dim_customers` phụ thuộc `fact_sales` (phân khúc khách hàng tính trên doanh thu), nên chạy sau fact.
+- Mọi dimension chỉ đọc Silver nên chạy trước fact. Phân khúc khách hàng tính trên doanh thu của fact, nên được tách ra bảng `agg_customer_segment` chạy sau fact (thay vì đặt trong `dim_customers`).
 - Ghi đè phân vùng (partition overwrite) không dùng ở Gold Core; chỉ dành cho data mart ở giai đoạn sau **[Chưa triển khai]**.
 
 ### 5.5. So sánh các tầng
@@ -556,6 +556,7 @@ Lý do chọn khóa băm xác định: cùng dữ liệu luôn cho cùng khóa n
 ```mermaid
 erDiagram
     DIM_CUSTOMERS ||--o{ FACT_SALES : "customer_id"
+    DIM_CUSTOMERS ||--|| AGG_CUSTOMER_SEGMENT : "customer_id"
     DIM_PRODUCTS ||--o{ FACT_SALES : "product_id"
     DIM_STORES ||--o{ FACT_SALES : "store_id"
     DIM_DATE ||--o{ FACT_SALES : "order_date_key"
@@ -585,8 +586,15 @@ erDiagram
         string country
         int age
         string age_group
-        string customer_segment
         boolean is_deleted
+    }
+    AGG_CUSTOMER_SEGMENT {
+        string customer_id PK
+        int total_orders
+        decimal lifetime_revenue_usd
+        date first_order_date
+        date last_order_date
+        string customer_segment
     }
     DIM_PRODUCTS {
         string product_id PK
@@ -618,7 +626,8 @@ erDiagram
 | Bảng | Grain | Khóa chính | Nội dung chính |
 |---|---|---|---|
 | fact_sales | Một dòng hàng trong một đơn | sales_line_id | Khóa đơn hàng, khóa ngày đặt và ngày giao hiệu lực, khóa tới ba dimension, kênh bán, trạng thái giao, số lượng, giá bán và giá vốn đã chụp, doanh thu gộp, giá vốn, lợi nhuận gộp, số ngày giao, cờ xóa mềm, hệ nguồn |
-| dim_customers | Một khách hàng | customer_id | Thông tin nhân khẩu học, tuổi và nhóm tuổi, phân khúc khách hàng |
+| dim_customers | Một khách hàng | customer_id | Thông tin nhân khẩu học, tuổi và nhóm tuổi |
+| agg_customer_segment | Một khách hàng (gồm khách chưa mua) | customer_id | Số đơn, doanh thu trọn đời, ngày mua đầu và gần nhất, phân khúc khách hàng; join 1-1 với dim_customers |
 | dim_products | Một SKU | product_id | Thương hiệu, màu, giá hiện hành, lợi nhuận đơn vị, biên lợi nhuận, phân khúc giá, phân cấp ngành hàng; gồm cả SKU chưa bán |
 | dim_stores | Một cửa hàng (gồm Online) | store_id | Loại cửa hàng, cờ Online, diện tích và hạng diện tích, ngày khai trương, tuổi cửa hàng, cờ ngày khai trương mặc định |
 | dim_date | Một ngày | date_key | Năm, quý, tháng, tuần, ngày trong tuần, cờ cuối tuần, đầu tháng, cuối tháng |
@@ -636,7 +645,7 @@ erDiagram
 | BR-06 | Giá bán phải lớn hơn 0 (luật chất lượng) | Silver |
 | BR-09/10 | Hạng diện tích: ONLINE; SMALL < 500 m²; MEDIUM < 1.500 m²; LARGE từ 1.500 m² | Silver |
 | BR-11 | Phân khúc giá: BUDGET < 50; MID_RANGE < 500; PREMIUM từ 500 USD | Silver |
-| BR-12 | Phân khúc khách: REGISTERED_ONLY (chưa có đơn hợp lệ), VIP (top 10% doanh thu trọn đời trong số khách đã mua **cùng nguồn**, ưu tiên trước hai nhóm sau), ONE_TIME (1 đơn), REPEAT (từ 2 đơn); dòng bán đã xóa mềm không được tính | Gold |
+| BR-12 | Phân khúc khách: REGISTERED_ONLY (chưa có đơn hợp lệ), VIP (top 10% doanh thu trọn đời trong số khách đã mua **cùng nguồn**, ưu tiên trước hai nhóm sau), ONE_TIME (1 đơn), REPEAT (từ 2 đơn); dòng bán đã xóa mềm không được tính | Gold (agg_customer_segment) |
 | BR-13 | Tuổi tính theo ngày chạy Gold; nhóm tuổi <25, 25–34, 35–44, 45–54, 55–64, 65+, Unknown | Gold |
 | BR-14 | Giới tính chuẩn hóa về Male / Female / Unknown | Silver |
 | F04 | Bổ sung số 0 đầu mã bưu chính dạng số theo độ dài chuẩn quốc gia (Mỹ, Đức, Pháp, Ý: 5; Úc: 4) | Silver |
@@ -832,7 +841,7 @@ flowchart TD
 ```mermaid
 flowchart LR
     subgraph C["customers_pipeline · hằng ngày"]
-        c1["Bronze Oracle"] --> c2["Bronze CSV"] --> c3["Silver customers"] --> c4["done"]
+        c1["Bronze Oracle"] --> c2["Bronze CSV"] --> c3["Silver customers"] --> c4g["Gold dim_customers"] --> c4["done"]
     end
     subgraph ST["stores_pipeline · hằng ngày"]
         s1["Bronze Oracle"] --> s2["Bronze CSV"] --> s3["Silver stores"] --> s4["Gold dim_stores"] --> s5["done"]
@@ -841,7 +850,7 @@ flowchart LR
         p1["Bronze Oracle"] --> p2["Bronze CSV"] --> p3["Silver products"] --> p4["Gold dim_products"] --> p5["done"]
     end
     subgraph SA["sales_pipeline · kích hoạt bởi Dataset"]
-        a1["Bronze Oracle"] --> a2["Bronze CSV"] --> a3["Silver sales"] --> a4["Gold dim_date"] --> a5["Gold fact_sales"] --> a6["Gold dim_customers"] --> a7["done"]
+        a1["Bronze Oracle"] --> a2["Bronze CSV"] --> a3["Silver sales"] --> a4["Gold dim_date"] --> a5["Gold fact_sales"] --> a6["Gold agg_customer_segment"] --> a7["done"]
     end
     c4 -.->|"lakehouse://customers"| SA
     s5 -.->|"lakehouse://stores"| SA
@@ -855,7 +864,7 @@ Ngoài bốn pipeline nghiệp vụ còn hai DAG chạy tay: một DAG kiểm th
 
 - **Pipeline theo thực thể.** Mỗi thực thể chạy trọn chuỗi của mình. Lỗi ở một thực thể danh mục không chặn hai thực thể danh mục còn lại, nhưng chặn pipeline sales. Thiết kế này thay thế cách tổ chức trước đó gồm ba DAG theo tầng (Bronze, Silver, Gold).
 - **Phụ thuộc chéo bằng dữ liệu.** Pipeline sales không chạy theo giờ mà chờ đủ ba tín hiệu Dataset của customers, stores, products, vì Silver sales tra khóa ngoại trên Silver danh mục (DQ-05). Tác vụ `done` phát tín hiệu cả khi không có dữ liệu mới, nhưng không phát nếu bước trước bị lỗi.
-- **Đặt Gold theo phụ thuộc dữ liệu.** `dim_products` và `dim_stores` nằm trong pipeline của thực thể; `dim_customers` nằm trong pipeline sales vì phân khúc khách hàng tính trên fact; `dim_date` chạy trước fact vì lịch phải phủ ngày đặt hàng.
+- **Đặt Gold theo phụ thuộc dữ liệu.** `dim_products`, `dim_stores` và `dim_customers` nằm trong pipeline của thực thể; `agg_customer_segment` nằm trong pipeline sales, sau fact, vì phân khúc khách hàng tính trên fact; `dim_date` chạy trước fact vì lịch phải phủ ngày đặt hàng.
 - **Một task là một job Spark độc lập**, tham số hóa theo bảng và nguồn. Ngữ cảnh chạy (run_id, DAG, task, lần thử) được truyền vào job để ghi audit.
 
 ### 9.3. Quy tắc kích hoạt (trigger rule) theo thiết kế
@@ -981,7 +990,7 @@ Từ một dòng dữ liệu bất thường có thể lần ngược về lư�
 
 - **[Chưa triển khai]** Không có bảo trì định kỳ cho bảng Iceberg (hết hạn snapshot, gộp file nhỏ, dọn file mồ côi). Snapshot và file tích lũy theo thời gian; time travel không giới hạn nhưng tốn dung lượng.
 - **[Chưa triển khai]** Không có sao lưu volume và quy trình phục hồi thảm họa; catalog và dữ liệu cần được sao lưu nhất quán (§3.5).
-- Không có giao dịch xuyên bảng: rollback chỉ áp dụng cho bảng vừa thất bại. Ví dụ fact đã ghi thành công thì vẫn giữ nguyên khi dim_customers sau đó thất bại; hai bảng này độc lập nên trạng thái vẫn nhất quán.
+- Không có giao dịch xuyên bảng: rollback chỉ áp dụng cho bảng vừa thất bại. Ví dụ fact đã ghi thành công thì vẫn giữ nguyên khi agg_customer_segment sau đó thất bại; hai bảng này độc lập nên trạng thái vẫn nhất quán.
 - Nhật ký chỉ ghi ở cuối job: nếu tiến trình driver bị dừng đột ngột (bị kill, hết bộ nhớ) thì lần chạy đó có thể không để lại bản ghi audit.
 
 ---
@@ -1141,6 +1150,7 @@ Một số tài liệu vận hành của dự án được viết ở giai đo�
 | gold.dim_stores | Gold | Một cửa hàng | store_id | SCD1 | — | MERGE (upsert) |
 | gold.dim_customers | Gold | Một khách hàng | customer_id | SCD1 | — | MERGE (upsert) |
 | gold.fact_sales | Gold | Một dòng hàng | sales_line_id | SCD1, giữ giá đã chụp | Tháng ngày đặt | MERGE (gia tăng) |
+| gold.agg_customer_segment | Gold | Một khách hàng | customer_id | Tính lại mỗi lần chạy | — | MERGE (upsert) |
 | audit.etl_run_log | Audit | Một bảng đích × một lần chạy job | batch_id + bảng đích | Append | — | Append |
 | audit.dq_check_results | Audit | Một kiểm tra × một bảng × một lần chạy | dq_check_id | Append | Ngày kiểm tra | Append |
 

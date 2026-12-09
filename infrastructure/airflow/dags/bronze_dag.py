@@ -47,6 +47,8 @@ with DAG(
     for tbl in TABLES:
         oracle_tasks[tbl] >> csv_tasks[tbl]
 
-    # Báo tầng Bronze đã xong qua Dataset `lakehouse://bronze` (hiện trên UI & Datasets)
+    # Báo tầng Bronze đã xong qua Dataset `lakehouse://bronze` (hiện trên UI & Datasets).
+    # `done` nối sau cả task Oracle: CSV chạy cả khi Oracle lỗi (all_done), nên nếu chỉ nối sau CSV
+    # thì DAG vẫn success và che mất lỗi Oracle. Oracle Skipped (không có dữ liệu mới) vẫn qua (none_failed).
     done = done_task("bronze")
-    list(csv_tasks.values()) >> done
+    [*oracle_tasks.values(), *csv_tasks.values()] >> done

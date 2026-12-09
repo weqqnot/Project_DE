@@ -1,7 +1,7 @@
-# 2 mang tach theo chuc nang (khong publish cong nao ra ngoai 127.0.0.1):
-#   lakehouse_net: lop du lieu - Oracle, MinIO, Postgres, REST catalog, Spark, Airflow, Trino, Mailpit
-#   bi_net       : lop khai thac - Superset (web/worker/beat), Redis(Valkey); chi thay Trino, Postgres, Mailpit
-# => Superset khong goi thang duoc MinIO / Oracle / REST catalog / Spark, moi truy van di qua Trino (co xac thuc + phan quyen).
+# Mạng tách theo chức năng (mọi cổng chỉ publish ra 127.0.0.1):
+#   lakehouse_net: lớp dữ liệu - Oracle, MinIO, Postgres, REST catalog, Spark, Airflow, Trino, Mailpit
+#   bi_net       : lớp khai thác - Superset, Redis; chỉ thấy Trino, Postgres, Mailpit
+# stop_grace_period: Docker Desktop chỉ chờ ~3 giây rồi SIGKILL, không đủ để DB và gunicorn tắt êm.
 networks:
   lakehouse_net:
     driver: bridge
@@ -13,19 +13,16 @@ volumes:
   minio_data:
   postgres_data:
   superset_home:
-  airflow_ivy:
 
-    # Khởi tạo cấu hình chung
-# Xoay vong log Docker: moi container toi da 5 file x 10MB (mac dinh json-file khong gioi han -> day dia)
+# Xoay vòng log Docker: mỗi container tối đa 5 file x 10 MB
 x-logging: &default-logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "5"
 
+# User ứng dụng MinIO (policy lakehouse-rw, tạo bởi minio-init), không dùng root key
 x-s3-env: &s3-env
-  # User ung dung MinIO (policy lakehouse-rw, tao boi minio-init): chi thao tac object trong bucket lakehouse.
-  # Root key chi dung cho console va minio-init. Rollback: tro lai ${MINIO_ROOT_USER} / ${MINIO_ROOT_PASSWORD}.
   AWS_ACCESS_KEY_ID: ${MINIO_APP_ACCESS_KEY:?Thieu MINIO_APP_ACCESS_KEY trong .env}
   AWS_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY:?Thieu MINIO_APP_SECRET_KEY trong .env}
   AWS_REGION: us-east-1
@@ -35,6 +32,7 @@ x-spark-common: &spark-common
   image: lakehouse-spark:3.5.5
   pull_policy: build
   restart: unless-stopped
+  logging: *default-logging
   networks:
     - lakehouse_net
 
@@ -43,29 +41,22 @@ x-airflow-common: &airflow-common
   image: lakehouse-airflow:2.9.3
   pull_policy: build
   user: "50000:0"
+  logging: *default-logging
   environment: &airflow-env
     <<: *s3-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py
     AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-    # Bat buoc co Fernet key: khong co thi Airflow luu mat khau Connection/Variable dang ro trong Postgres.
-    # Sinh key: docs/dung-may-moi.md buoc 4. Doi key: AIRFLOW__CORE__FERNET_KEY=moi,cu roi airflow rotate-fernet-key
+    # Thiếu Fernet key thì mật khẩu Connection/Variable lưu dạng rõ. Cách sinh: docs/dung-may-moi.md bước 4
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/dung-may-moi.md buoc 4)}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     PYTHONPATH: /opt/airflow/src
+    # Email cảnh báo: mặc định Mailpit; SMTP thật đặt qua các biến AIRFLOW_ALERT_SMTP_* trong .env
     AIRFLOW_ALERT_EMAIL_TO: ${AIRFLOW_ALERT_EMAIL_TO:-alerts@example.com}
-    AIRFLOW__EMAIL__EMAIL_BACKEND: "airflow.utils.email.send_email_smtp"
     AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
-    # Connection smtp_default cho truong hop mac dinh (Mailpit). Airflow 2.9 khi khong tim thay connection se doc
-    # [smtp] smtp_user/smtp_password va in "section/key [smtp/smtp_user] not found" + RemovedInAirflow3Warning
-    # "Fetching SMTP credentials from configuration variables will be deprecated" (Airflow 3 bo han cach nay).
-    # Login/password nay KHONG phai bi mat: Mailpit chay smtp-auth-accept-any (nhan moi tai khoan, ke ca khong co).
-    # Gui qua SMTP that (Gmail...): dat AIRFLOW_ALERT_SMTP_CONN_ID sang connection rieng nhu .env.example; dong nay
-    # khi do khong duoc dung. Rollback: xoa dong nay va 2 bien MP_SMTP_AUTH_* cua mailpit.
-    AIRFLOW_CONN_SMTP_DEFAULT: "smtp://airflow:mailpit-nhan-moi-tai-khoan@mailpit:1025"
     AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
     AIRFLOW__SMTP__SMTP_PORT: "${AIRFLOW_ALERT_SMTP_PORT:-1025}"
     AIRFLOW__SMTP__SMTP_SSL: "${AIRFLOW_ALERT_SMTP_SSL:-False}"
@@ -74,46 +65,22 @@ x-airflow-common: &airflow-common
     SPARK_CONF_DIR: /opt/spark/conf
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
-    AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
-    # Mac dinh cu 6000 giay webserver giet worker cu va tao worker moi; gunicorn ghi
-    # "[ERROR] Worker (pid:..) was sent SIGTERM!" moi lan. DAG da serialize vao DB nen webserver
-    # khong can nap lai code -> tat co che nay (0 = tat, theo config.yml cua Airflow 2.9.3).
-    # Rollback: xoa dong nay (ve mac dinh 1).
-    AIRFLOW__WEBSERVER__WORKER_REFRESH_BATCH_SIZE: "0"
-    # Chay moi task trong tien trinh Python moi thay vi fork(): Python 3.12 canh bao
-    # "DeprecationWarning: ... multi-threaded, use of fork() may lead to deadlocks" o MOI task.
-    # Doi lai: moi task khoi dong cham hon ~1-2 giay. Rollback: xoa dong nay.
-    AIRFLOW__CORE__EXECUTE_TASKS_NEW_PYTHON_INTERPRETER: "True"
-    # Loi chuan de DAG/script doc Trino: HTTPS 8443 + mat khau, tai khoan airflow_service chi doc iceberg (etc/rules.json).
-    # Dung: BaseHook.get_connection("trino_default") + CA TRINO_CA_CERT. Mau code: infrastructure/scripts/platform_check.py
+    AIRFLOW__WEBSERVER__WORKERS: 2 # mặc định 4 worker gunicorn (~1,2 GB RAM)
+    # Lối đọc Trino cho DAG/script: HTTPS 8443 + mật khẩu, airflow_service chỉ đọc iceberg
     AIRFLOW_CONN_TRINO_DEFAULT: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "airflow_service", "password": "${TRINO_AIRFLOW_PASSWORD:-}"}'
     TRINO_CA_CERT: /opt/airflow/trino-ca/ca.crt
-    # Scheduler mo /health o cong 8974 (chi trong container) cho healthcheck
-    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
-    # Phan tich file DAG tuan tu (mac dinh 2 tien trinh song song). Khi dung moi, 2 DAG cung khai bao
-    # Dataset lakehouse://... duoc phan tich cung luc -> ca hai INSERT vao bang dataset -> loi
-    # "duplicate key ... idx_uri_unique" va "Failed to write serialized DAG" (Airflow 2.9.3).
-    # Repo chi co ~9 file DAG nen chay tuan tu khong cham dang ke. Rollback: xoa dong nay (ve 2).
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true" # /health cổng 8974, dùng cho healthcheck
+    # Quét DAG tuần tự: 2 tiến trình song song cùng ghi một Dataset gây lỗi duplicate key khi dựng mới
     AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
   volumes:
-    - airflow_ivy:/opt/airflow/.ivy2
-    # 1. Thư mục DAG chính
     - ./infrastructure/airflow/dags:/opt/airflow/dags
-    # (Đã gỡ 08/12/2026) mount ./tests/dataops_task1/dags -> /opt/airflow/dags/dataops_task1:
-    # DataOps đã xoá các DAG test trong thư mục đó; 2 file helper còn lại không có DAG, không ai import,
-    # nên Airflow chỉ in "No viable dags retrieved from .../task1_common.py" mỗi lượt quét DAG.
-    # Rollback: thêm lại dòng mount trên.
     - ./infrastructure/airflow/logs:/opt/airflow/logs
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
-    - ./tests/jobs:/opt/airflow/jobs
-    - ./tests/gold:/opt/airflow/gold
-    - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
     - ./infrastructure/spark/conf:/opt/spark/conf
     - ./data:/opt/airflow/data:ro
-    # Chi chung chi CA cong khai (init-auth.sh chep vao .auth/public), khong mount password.db
-    - ./infrastructure/trino/.auth/public:/opt/airflow/trino-ca:ro
+    - ./infrastructure/trino/.auth/public:/opt/airflow/trino-ca:ro # chỉ CA công khai
   networks:
     - lakehouse_net
 
@@ -121,37 +88,26 @@ x-superset-common: &superset-common
   build: ./infrastructure/superset
   image: lakehouse-superset:3.1.0
   pull_policy: build
+  logging: *default-logging
   environment: &superset-env
     SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
     SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
     REDIS_PASSWORD: ${REDIS_PASSWORD:?Thieu REDIS_PASSWORD trong .env}
   volumes:
-    - ./infrastructure/superset:/app/pythonpath # superset_config.py tu dong duoc nap tu day
+    - ./infrastructure/superset:/app/pythonpath # superset_config.py được nạp từ đây
     - superset_home:/app/superset_home
   networks:
     - bi_net
 
 services:
-  # Oracle Database XE
+  # Oracle Database XE - nguồn dữ liệu
   oracle-db:
-    # Image dan xuat tu gvenzl/oracle-xe:21-slim: chi tra lai quyen setuid root chuan cho oradism
-    # (xem infrastructure/oracle/Dockerfile). Rollback: `image: gvenzl/oracle-xe:21-slim`, bo build/pull_policy.
-    build: ./infrastructure/oracle
-    image: lakehouse-oracle-xe:21-slim
-    pull_policy: build
+    image: gvenzl/oracle-xe:21-slim
     container_name: oracle-db
     mem_limit: 2560m
     logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Oracle bi kill giua luc shutdown immediate, lan sau phai crash recovery. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 60s
-    # Cho phep oradism (setuid root, xem Dockerfile) nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo,
-    # ghi redo). Thieu quyen nay alert log co "ORA-00800 ... [Set Priority Failed]" moi lan khoi dong
-    # (da thu 08/12: chi SYS_NICE hoac them ulimit rtprio deu chua du, phai kem oradism thuoc root).
-    # Chi anh huong tien trinh trong container nay. Rollback: xoa cap_add.
-    cap_add:
-      - SYS_NICE
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD}
       APP_USER: ${ORACLE_APP_USER}
@@ -160,8 +116,6 @@ services:
       - "127.0.0.1:1521:1521"
     volumes:
       - oracle_data:/opt/oracle/oradata
-      # Script chay moi lan khoi dong (tat 2 nguon loi noi bo cua Oracle XE trong container). Rollback: xem file.
-      - ./infrastructure/oracle/startdb:/container-entrypoint-startdb.d:ro
     healthcheck:
       test: [ "CMD", "healthcheck.sh" ]
       interval: 15s
@@ -171,22 +125,18 @@ services:
     networks:
       - lakehouse_net
 
-  # MinIO — S3-compatible object storage cho Iceberg warehouse
+  # MinIO - object storage S3 cho Iceberg warehouse
   minio:
     image: bitnamilegacy/minio:2025.4.22-debian-12-r2
     container_name: minio
-    # Ngan sach RAM chuan theo may 12 GB (xem docs/platform/van-hanh-platform.md muc 2)
     mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
     environment:
-      # MinIO viet bang Go: GOMEMLIMIT bao Go don rac som khi bo nho cham 512 MB,
-      # thay vi giu ~700 MB cache. Du lieu lab nho nen khong anh huong toc do.
-      GOMEMLIMIT: 512MiB
+      GOMEMLIMIT: 512MiB # Go dọn rác sớm, không giữ ~700 MB cache
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_DEFAULT_BUCKETS: lakehouse
-      MINIO_BROWSER: "on"
+      MINIO_BROWSER: "on" # image Bitnami mặc định tắt console 9001
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
@@ -201,7 +151,7 @@ services:
     networks:
       - lakehouse_net
 
-  # Bat versioning + ILM cho bucket lakehouse (chay 1 lan roi thoat)
+  # Tạo bucket, bật versioning + ILM, tạo user ứng dụng (chạy 1 lần rồi thoát)
   minio-init:
     image: bitnamilegacy/minio:2025.4.22-debian-12-r2
     container_name: minio-init
@@ -215,61 +165,50 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?Thieu MINIO_APP_ACCESS_KEY trong .env}
       MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?Thieu MINIO_APP_SECRET_KEY trong .env}
-      # Bucket user ung dung duoc dung (phai chua bucket cua CATALOG_WAREHOUSE). Vd may dang dung warehouse: warehouse,lakehouse
-      MINIO_APP_BUCKETS: ${MINIO_APP_BUCKETS:-lakehouse}
+      MINIO_APP_BUCKETS: ${MINIO_APP_BUCKETS:-lakehouse} # phải chứa bucket của CATALOG_WAREHOUSE
     entrypoint: [ "/bin/sh", "/init-minio.sh" ]
     volumes:
       - ./infrastructure/minio/init-minio.sh:/init-minio.sh:ro
     networks:
       - lakehouse_net
 
-  # PostgreSQL — metadata DB dùng chung cho Airflow, Superset, Iceberg catalog
+  # PostgreSQL - metadata DB dùng chung cho Airflow, Superset, Iceberg catalog
   postgres:
     image: postgres:16.16-alpine
     container_name: postgres
     mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> tranh kill giua checkpoint khi dang ghi nhieu. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 30s
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      # Gia tri lay tu .env; truyen vao container de init/01-init-databases.sh dung khi CREATE USER airflow/superset/iceberg
+      # Dùng trong init/01-init-databases.sh để tạo user airflow/superset/iceberg
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
-      ICEBERG_CATALOG_DB: iceberg_catalog_lakehouse
-      ICEBERG_CATALOG_DB_USER: iceberg
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
-      # Cong host doi duoc qua POSTGRES_HOST_PORT neu may da co Postgres local chiem 5432
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d
     healthcheck:
-      # Kiem qua TCP (-h 127.0.0.1), khong qua Unix socket: khi khoi tao lan dau, image chay 1 server TAM
-      # chi nghe socket de chay init/*.sh roi tat. Kiem qua socket se bao "healthy" o pha tam (service
-      # phu thuoc khoi dong qua som) va lan kiem trung luc server tam dang tat sinh log
-      # "FATAL: the database system is shutting down". Rollback: bo "-h 127.0.0.1".
+      # Kiểm qua TCP: lần khởi tạo đầu, server tạm chỉ nghe Unix socket nên không được coi là sẵn sàng
       test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER}" ]
       interval: 10s
       timeout: 5s
       retries: 10
     networks:
       - lakehouse_net
-      - bi_net # Superset luu metadata o DB superset
+      - bi_net # Superset lưu metadata ở DB superset
 
-  # Sao luu Postgres (catalog Iceberg + Airflow + Superset) moi 24h ra ./backups/postgres tren host
+  # Sao lưu Postgres (catalog Iceberg + Airflow + Superset) mỗi 24h ra ./backups/postgres
   pg-backup:
     image: postgres:16.16-alpine
     container_name: pg-backup
     mem_limit: 256m
     logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> cho lan pg_dump dang chay xong (script co trap, khi ranh thoat ngay). Rollback: xoa dong stop_grace_period.
     stop_grace_period: 30s
     depends_on:
       postgres:
@@ -280,14 +219,13 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
-      # Rong = sao luu moi database (an toan khi ten DB catalog bi override)
-      BACKUP_DATABASES: ${BACKUP_DATABASES:-}
+      BACKUP_DATABASES: ${BACKUP_DATABASES:-} # rỗng = sao lưu mọi database
     entrypoint: [ "/bin/sh", "/pg_backup.sh" ]
     volumes:
       - ./infrastructure/backup/pg_backup.sh:/pg_backup.sh:ro
       - ./backups/postgres:/backups
     healthcheck:
-      # unhealthy neu lan sao luu thanh cong gan nhat da qua 36 gio (2160 phut)
+      # unhealthy nếu lần sao lưu thành công gần nhất đã quá 36 giờ
       test: [ "CMD-SHELL", "find /backups/.last_success -mmin -2160 | grep -q ." ]
       interval: 5m
       timeout: 10s
@@ -296,7 +234,7 @@ services:
     networks:
       - lakehouse_net
 
-  # Iceberg REST Catalog — catalog service cho Spark & Trino
+  # Iceberg REST Catalog - catalog cho Spark và Trino (không publish cổng: REST catalog không có auth)
   iceberg-rest:
     image: tabulario/iceberg-rest:1.6.0
     container_name: iceberg-rest
@@ -311,22 +249,18 @@ services:
       minio-init:
         condition: service_completed_successfully
     environment:
-      <<: *s3-env  # key MinIO (AWS_*) để S3FileIO ghi metadata bảng
-      # Heap Java tối đa 384 MB (catalog chỉ đọc/ghi con trỏ bảng, không xử lý dữ liệu)
+      <<: *s3-env
       JAVA_TOOL_OPTIONS: "-Xmx384m"
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
       CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog_lakehouse
       CATALOG_JDBC_USER: iceberg
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
-      # Định nghĩa vị trí bucket gốc trên MinIO nơi lưu trữ metadata bảng
       CATALOG_WAREHOUSE: s3://lakehouse/
-      # Chỉ định thư viện IO dùng chuẩn S3 để thao tác với MinIO
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
-    # Khong publish 8181: REST catalog khong co auth, chi dung trong lakehouse_net
-    # Image khong co curl/wget -> dung bash /dev/tcp goi GET /v1/config, healthy khi tra ve HTTP 200
     healthcheck:
+      # Image không có curl/wget: gọi GET /v1/config qua bash /dev/tcp
       test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8181 && printf 'GET /v1/config HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '" ]
       interval: 10s
       timeout: 5s
@@ -335,22 +269,18 @@ services:
     networks:
       - lakehouse_net
 
-  # Apache Spark — Master & Worker, đọc/viết Iceberg table qua REST catalog
+  # Apache Spark - Master & Worker (không publish 7077: Spark standalone không có auth)
   spark-master:
     <<: *spark-common
     container_name: spark-master
     mem_limit: 512m
-    logging: *default-logging
     command: [ "/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master" ]
     environment:
-      # Heap cua tien trinh Master (chi dieu phoi, khong xu ly du lieu). Mac dinh 1 GB la thua.
-      SPARK_DAEMON_MEMORY: 256m
-    # Khong publish 7077: Spark standalone khong co auth; Airflow submit qua lakehouse_net
+      SPARK_DAEMON_MEMORY: 256m # Master chỉ điều phối, mặc định 1 GB là thừa
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
-    # Image khong co curl/wget -> goi GET / cua Web UI qua bash /dev/tcp, healthy khi HTTP 200
     healthcheck:
       test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '" ]
       interval: 15s
@@ -362,7 +292,6 @@ services:
     <<: *spark-common
     container_name: spark-worker
     mem_limit: 3584m
-    logging: *default-logging
     depends_on:
       spark-master:
         condition: service_healthy
@@ -370,9 +299,7 @@ services:
     environment:
       <<: *s3-env
       SPARK_WORKER_OPTS: "-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.appDataTtl=86400"
-      # Heap cua tien trinh Worker (chi quan ly executor). Executor chay JVM rieng,
-      # RAM executor van do DE dat trong spark-defaults.conf (spark.executor.memory), khong doi.
-      SPARK_DAEMON_MEMORY: 256m
+      SPARK_DAEMON_MEMORY: 256m # heap tiến trình Worker; RAM executor đặt trong spark-defaults.conf
     ports:
       - "127.0.0.1:8081:8081"
     volumes:
@@ -384,27 +311,24 @@ services:
       retries: 5
       start_period: 20s
 
-  # Trino — query engine, federation Iceberg / Postgres / Oracle
+  # Trino - query engine (catalog iceberg, oracle)
   trino:
     image: trinodb/trino:455
     container_name: trino
-    # Heap Java 1 GB (jvm.config) + phan ngoai heap ~0.5 GB
-    mem_limit: 1536m
+    mem_limit: 1536m # heap 1 GB (jvm.config) + ~0,5 GB ngoài heap
     logging: *default-logging
     restart: unless-stopped
     env_file:
-      # Allow Compose commands for other services before Trino is initialized.
+      # Không bắt buộc, để các service khác vẫn chạy được khi chưa chạy init-auth.sh
       - path: ./infrastructure/trino/.auth/trino.env
         required: false
     environment:
-      # Catalog iceberg/oracle doc qua ${ENV:...} trong infrastructure/trino/etc/catalog/*.properties
       <<: *s3-env
       ORACLE_APP_USER: ${ORACLE_APP_USER}
       ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     depends_on:
       iceberg-rest:
         condition: service_healthy
-    # Healthcheck: dung san HEALTHCHECK cua image trinodb/trino (goi /v1/info qua HTTP 8080 noi bo)
     ports:
       - "127.0.0.1:8082:8443"
     volumes:
@@ -412,19 +336,16 @@ services:
       - ./infrastructure/trino/.auth/files:/run/trino-auth:ro
     networks:
       - lakehouse_net
-      - bi_net # cua duy nhat de Superset doc du lieu (HTTPS 8443 + superset_service)
+      - bi_net # cửa duy nhất để Superset đọc dữ liệu (HTTPS 8443 + superset_service)
 
-  # Apache Airflow — init (migrate DB + tạo pool + tạo admin), webserver, scheduler
+  # Apache Airflow - init (migrate DB, tạo pool, tạo admin), webserver, scheduler
   airflow-init:
     <<: *airflow-common
     container_name: airflow-init
     mem_limit: 1536m
-    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
-    # Mat khau admin di qua environment, bash doc luc chay ($$VAR): Compose khong chen nguyen van vao
-    # noi dung lenh nua (truoc day mat khau nam trong script bash -c suot thoi gian init).
     environment:
       <<: *airflow-env
       AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER}
@@ -435,9 +356,8 @@ services:
       - |
         set -e
         airflow db migrate
-        # Mọi job Spark (pool="spark" trong plugins/dag_common.py) chạy lần lượt: worker chỉ có 2 core / 2G
+        # Mọi job Spark (pool="spark") chạy lần lượt: worker chỉ có 2 core / 2G
         airflow pools set spark 1 "Worker Spark 2 core: chay lan luot"
-        # Chỉ tạo admin khi chưa có. Bỏ "|| true": lỗi thật khi tạo user sẽ làm init FAILED thay vì bị nuốt
         if airflow users list -o plain | awk 'NR > 1 { print $$2 }' | grep -qxF "$$AIRFLOW_ADMIN_USER"; then
           echo "Admin $$AIRFLOW_ADMIN_USER da ton tai, bo qua"
         else
@@ -454,20 +374,13 @@ services:
     <<: *airflow-common
     container_name: airflow-webserver
     mem_limit: 1536m
-    logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> gunicorn chua kip dong worker. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    # `docker compose stop` giu nguyen file pid cu trong container; lan `start` sau, gunicorn thay pid do
-    # (da bi tien trinh khac dung lai) -> "Already running on PID .." roi treo 120 giay va tu khoi dong lai.
-    # Xoa file pid truoc khi chay (chi 1 webserver trong container nay). Rollback: `command: webserver`.
-    # --single-child: chi tien trinh airflow webserver nhan SIGTERM roi tu dong gunicorn theo thu tu. Mac dinh dumb-init
-    # gui SIGTERM cho ca nhom -> worker gunicorn chet truoc master -> "[ERROR] Worker (pid:N) was sent SIGTERM!".
-    # Rollback: xoa dong entrypoint nay.
+    # --single-child: chỉ webserver nhận SIGTERM rồi tự đóng gunicorn theo thứ tự.
+    # Xoá file pid cũ: sau `stop` rồi `start`, gunicorn thấy pid cũ và treo 120 giây.
     entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: [ "bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow webserver" ]
     ports:
@@ -483,23 +396,16 @@ services:
     <<: *airflow-common
     container_name: airflow-scheduler
     mem_limit: 3g
-    logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> LocalExecutor chua kip dong. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
       iceberg-rest:
-        condition: service_healthy # job Spark can catalog san sang
+        condition: service_healthy
       spark-master:
-        condition: service_healthy # spark-submit can master san sang
-    # dumb-init mac dinh (DUMB_INIT_SETSID=1) gui SIGTERM cho CA nhom tien trinh: tien trinh Manager giu hang doi
-    # cua LocalExecutor chet cung luc voi scheduler -> khi dung co "ERROR - Exception when executing Executor.end"
-    # + BrokenPipeError. --single-child: chi scheduler nhan SIGTERM, tu dong executor roi cac tien trinh con dung thu tu.
-    # Van chi nen dung khi khong co DAG dang chay (docs/platform/van-hanh-platform.md muc 5).
-    # Rollback: xoa dong entrypoint nay (quay ve entrypoint cua image).
+        condition: service_healthy
+    # --single-child: chỉ scheduler nhận SIGTERM, tự đóng LocalExecutor trước các tiến trình con
     entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: scheduler
     healthcheck:
@@ -509,37 +415,31 @@ services:
       retries: 5
       start_period: 60s
 
-  # Don log task Airflow cu hon 30 ngay (Airflow khong tu don -> dung lau dai se day dia).
-  # CHAY 1 LAN ROI THOAT, giong minio-init/airflow-init -> khong ton RAM:
-  #   - tu dong moi lan `docker compose up -d`
-  #   - bang tay: docker compose run --rm airflow-log-cleanup
-  # Dung lai image Airflow: co san lenh find va chay cung user 50000 voi file log.
-  # Chi gan thu muc log cua Airflow; log kiem thu cua DataOps khong nam trong container nay.
-  # Rollback: xoa service nay (log khong bi anh huong).
+  # Dọn log task Airflow cũ hơn 30 ngày; chạy 1 lần mỗi `up` rồi thoát
+  # (chạy tay: docker compose run --rm airflow-log-cleanup)
   airflow-log-cleanup:
     image: lakehouse-airflow:2.9.3
     container_name: airflow-log-cleanup
     user: "50000:0"
     mem_limit: 64m
     logging: *default-logging
-    restart: "no" # chay xong la dung, khong tu bat lai
+    restart: "no"
     depends_on:
       airflow-init:
-        condition: service_completed_successfully # image Airflow da duoc build
+        condition: service_completed_successfully # image Airflow đã được build
     entrypoint: [ "/bin/sh", "/clean_logs.sh" ]
     environment:
       AIRFLOW_LOG_RETENTION_DAYS: ${AIRFLOW_LOG_RETENTION_DAYS:-30}
     volumes:
       - ./infrastructure/airflow-log-cleanup/clean_logs.sh:/clean_logs.sh:ro
       - ./infrastructure/airflow/logs:/logs
-    network_mode: none # khong can mang
+    network_mode: none
 
   # Apache Superset
   superset-init:
     <<: *superset-common
     container_name: superset-init
     mem_limit: 1536m
-    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -553,8 +453,6 @@ services:
       - |
         set -e
         superset db upgrade
-        # Chi tao admin khi chua co (giong airflow-init): create-admin goi lai se in
-        # "Error! User already exists" moi lan `up`. Rollback: goi create-admin kem `|| true` nhu cu.
         if superset fab list-users 2>/dev/null | grep -qF "username:$$SUPERSET_ADMIN_USER "; then
           echo "Admin $$SUPERSET_ADMIN_USER da ton tai, bo qua"
         else
@@ -571,10 +469,7 @@ services:
     <<: *superset-common
     container_name: superset
     mem_limit: 1536m
-    logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> gunicorn chua kip dong worker. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 30s
     depends_on:
       superset-init:
@@ -588,8 +483,7 @@ services:
       retries: 5
       start_period: 60s
 
-  # Valkey (fork BSD-3 cua Redis 7.2, tuong thich giao thuc redis://) — broker Celery cho Superset Alerts & Reports.
-  # Giu ten service "redis" de superset_config.py khong phai doi host. Rollback: image redis:7-alpine, bo command/user.
+  # Valkey (fork BSD-3 của Redis, tương thích redis://) - broker Celery cho Superset Alerts & Reports
   redis:
     image: valkey/valkey:8.1.9-alpine
     container_name: redis
@@ -599,7 +493,7 @@ services:
     user: valkey
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Thieu REDIS_PASSWORD trong .env}
-    # Mat khau ghi vao file cau hinh trong /tmp (quyen 600), khong dua len dong lenh -> khong lo qua ps
+    # Mật khẩu ghi vào file cấu hình (quyền 600), không đưa lên dòng lệnh để không lộ qua ps
     entrypoint: [ "sh", "-c", "umask 077; printf 'requirepass \"%s\"\\n' \"$$REDIS_PASSWORD\" > /tmp/valkey.conf && exec valkey-server /tmp/valkey.conf" ]
     healthcheck:
       test: [ "CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" valkey-cli ping | grep -q PONG" ]
@@ -609,15 +503,12 @@ services:
     networks:
       - bi_net
 
-  # Superset Celery Worker & Beat (Luong 3)
+  # Superset Celery Worker & Beat (Alerts & Reports)
   superset-worker:
     <<: *superset-common
     container_name: superset-worker
     mem_limit: 1g
-    logging: *default-logging
     restart: unless-stopped
-    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
-    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Celery warm shutdown chua xong. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 30s
     depends_on:
       superset-init:
@@ -625,8 +516,8 @@ services:
       redis:
         condition: service_healthy
     command: [ "celery", "--app=superset.tasks.celery_app:app", "worker", "-O", "fair", "-c", "2" ]
-    # Ghi de HEALTHCHECK cua image (goi webserver :8088, container Celery khong co -> luon unhealthy)
     healthcheck:
+      # Ghi đè healthcheck của image (gọi :8088, container Celery không có)
       test: [ "CMD-SHELL", "celery -A superset.tasks.celery_app:app inspect ping -d celery@$$HOSTNAME" ]
       interval: 60s
       timeout: 30s
@@ -637,7 +528,6 @@ services:
     <<: *superset-common
     container_name: superset-beat
     mem_limit: 512m
-    logging: *default-logging
     restart: unless-stopped
     depends_on:
       superset-init:
@@ -645,15 +535,15 @@ services:
       redis:
         condition: service_healthy
     command: [ "celery", "--app=superset.tasks.celery_app:app", "beat", "--pidfile=/tmp/celerybeat.pid", "-s", "/tmp/celerybeat-schedule" ]
-    # Ghi de HEALTHCHECK cua image: beat khong mo cong nao, kiem tra tien trinh trong pidfile con song
     healthcheck:
+      # Beat không mở cổng nào: kiểm tra tiến trình trong pidfile còn sống
       test: [ "CMD-SHELL", "kill -0 \"$$(cat /tmp/celerybeat.pid)\"" ]
       interval: 60s
       timeout: 10s
       retries: 3
       start_period: 30s
 
-  # Mailpit — SMTP server & Web UI xem email báo cáo / cảnh báo local
+  # Mailpit - SMTP và Web UI xem email báo cáo / cảnh báo local
   mailpit:
     image: axllent/mailpit:v1.34.1
     container_name: mailpit
@@ -661,18 +551,10 @@ services:
     logging: *default-logging
     restart: unless-stopped
     environment:
-      # Chi nhan Host header localhost (cong web 8025 chi bind 127.0.0.1): chan DNS rebinding va bo
-      # canh bao "listening ... without --ui-auth-file or --allowed-hosts". Host la -> 403.
-      # SMTP 1025 (Airflow, Superset gui mail) khong bi anh huong. Rollback: xoa khoi environment nay.
-      MP_ALLOWED_HOSTS: localhost:8025
-      # Nhan lenh AUTH voi moi tai khoan (ke ca khong xac thuc, Superset van gui nhu cu) de Airflow dung connection
-      # smtp_default thay vi [smtp] da loi thoi. Muc bao mat khong doi: truoc day SMTP cung khong xac thuc,
-      # cong 1025 chi bind 127.0.0.1 va mang noi bo. ALLOW_INSECURE: cho AUTH PLAIN khi khong co TLS (mang noi bo).
-      MP_SMTP_AUTH_ACCEPT_ANY: "true"
-      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+      MP_ALLOWED_HOSTS: localhost:8025 # chặn DNS rebinding cho Web UI
     networks:
-      - lakehouse_net # Airflow gui mail
-      - bi_net        # Superset Alerts & Reports gui mail
+      - lakehouse_net # Airflow gửi mail
+      - bi_net        # Superset gửi mail
     ports:
       - "127.0.0.1:8025:8025" # Web UI: http://localhost:8025
       - "127.0.0.1:1025:1025" # SMTP: mailpit:1025
