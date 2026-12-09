@@ -33,7 +33,7 @@ from pyspark.sql import functions as F
 from common.config_loader import load_job_class, load_table_configs
 from common.ddl import ensure_table, require_columns
 from common.dq import table_check
-from common.dq_audit import ERROR, DqAuditLogger
+from common.dq_audit import DQ_FAILED_EXIT_CODE, ERROR, DataQualityError, DqAuditLogger
 from common.iceberg_writer import latest_snapshot_id, merge_gold, rollback_table
 from common.logger import get_logger
 from common.run_audit import RunAuditLogger, RunContext, TableRunRecord, add_run_context_args
@@ -272,7 +272,8 @@ def main() -> None:
     run_log = RunAuditLogger(ctx)  # nhật ký chạy -> audit.etl_run_log
     dq_log = DqAuditLogger(ctx)    # kết quả kiểm tra -> audit.dq_check_results
     spark = get_spark_session(app_name="gold_serving")
-    failed_tables = []
+    failed_tables = []  # mọi bảng lỗi
+    dq_failed = []      # trong đó: bảng lỗi do kiểm tra DQ (chạy lại vẫn lỗi y hệt)
     try:
         for cfg in configs:
             name = cfg["name"]
@@ -284,13 +285,19 @@ def main() -> None:
             if failed_deps:
                 logger.error(f"[{name}] Bỏ qua vì bảng cần có trước bị lỗi: {failed_deps}")
                 failed_tables.append(name)
+                if all(dep in dq_failed for dep in failed_deps):
+                    dq_failed.append(name)  # bảng cần có trước lỗi DQ -> chạy lại vẫn bị bỏ qua
                 continue
 
             try:
                 table_class = load_job_class(cfg)  # vd serving.tables.fact_sales.FactSales
                 table_class(spark, cfg).run(run_log, dq_log)
-            except Exception:
+            except DataQualityError:
                 # Một bảng lỗi thì ghi nhận rồi chạy tiếp các bảng còn lại
+                logger.exception(f"[{name}] Kiểm tra DQ không đạt, xem audit.dq_check_results")
+                failed_tables.append(name)
+                dq_failed.append(name)
+            except Exception:
                 logger.exception(f"[{name}] Chạy lỗi")
                 failed_tables.append(name)
     finally:
@@ -301,7 +308,9 @@ def main() -> None:
 
     if failed_tables:
         logger.error(f"Các bảng Gold lỗi: {failed_tables}")
-        sys.exit(1)  # báo cho Airflow biết task thất bại
+        if set(failed_tables) <= set(dq_failed):
+            sys.exit(DQ_FAILED_EXIT_CODE)  # chỉ lỗi DQ: Airflow cho FAILED ngay, không thử lại
+        sys.exit(1)  # có lỗi khác (mất kết nối, hết bộ nhớ...): Airflow thử lại
 
 
 if __name__ == "__main__":

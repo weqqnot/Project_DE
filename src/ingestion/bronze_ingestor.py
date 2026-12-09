@@ -3,6 +3,8 @@
 Cách chạy (Airflow: mỗi bảng 1 DAG, mỗi nguồn 1 task):
     spark-submit bronze_ingestor.py --source oracle                    # mọi bảng có nguồn oracle
     spark-submit bronze_ingestor.py --source csv --tables customers    # chỉ bảng customers
+    spark-submit bronze_ingestor.py --source csv --from-date 2026-12-05 --to-date 2026-12-05
+                                                                       # xử lý lại ngày 05/12 (đã nạp trước đó)
 
 "Lấy gì, đẩy vào đâu" không viết trong code mà khai báo ở 2 chỗ:
     config/bronze_tables.yaml     nguồn nào -> bảng Bronze nào, cột nguồn nào -> cột Bronze nào
@@ -14,7 +16,8 @@ Oracle và CSV cùng ghi vào bảng đó, phân biệt bằng cột _source_sys
 Các bước nạp 1 bảng (hàm load_table):
     1. Tạo bảng Bronze từ DDL nếu chưa có
     2. Tìm mốc đã nạp của nguồn này (mỗi nguồn một mốc riêng)
-    3. Đọc phần mới hơn mốc                       <- read_oracle() hoặc read_csv()
+       Xử lý lại (--from-date/--to-date): kiểm tra khoảng ngày nằm trong phần đã nạp
+    3. Đọc phần mới hơn mốc, hoặc đọc khoảng ngày xin xử lý lại  <- read_oracle() hoặc read_csv()
     4. Đổi sang đúng cột, đúng kiểu của Bronze, thêm các cột metadata _*
     5. Ghi vào Bronze
     6. Ghi nhật ký chạy vào audit.etl_run_log
@@ -26,6 +29,7 @@ import argparse
 import os
 import re
 import sys
+from datetime import date
 from pathlib import Path
 
 from pyspark.sql import Column, DataFrame, DataFrameReader, SparkSession
@@ -37,7 +41,7 @@ from common.iceberg_writer import latest_snapshot_id, write_bronze
 from common.logger import get_logger
 from common.run_audit import RunAuditLogger, RunContext, TableRunRecord, add_run_context_args
 from common.spark_session import get_spark_session
-from common.watermark import build_incremental_predicate, get_last_watermark
+from common.watermark import build_incremental_predicate, build_window_predicate, get_last_watermark
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "bronze_tables.yaml"
 DATA_ROOT = Path(__file__).resolve().parents[2] / "data"  # thư mục chứa file CSV
@@ -50,7 +54,10 @@ ORACLE_URL = "jdbc:oracle:thin:@oracle-db:1521/XEPDB1"
 ORACLE_SESSION_INIT = "ALTER SESSION SET NLS_TIMESTAMP_FORMAT='YYYY-MM-DD HH24:MI:SS.FF6'"
 CSV_FILE_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.csv")  # vd 2026-11-23.csv
 
-NO_NEW_DATA_EXIT_CODE = 99  # xem infrastructure/airflow/plugins/ingest_operator.py
+NO_NEW_DATA_EXIT_CODE = 99  # xem infrastructure/airflow/plugins/spark_job_operator.py
+
+# Khoảng ngày xin xử lý lại: (từ ngày, đến ngày), tính cả 2 đầu. None = chạy bình thường theo mốc
+ReloadWindow = tuple[date, date]
 
 logger = get_logger("bronze_ingestor")
 
@@ -126,15 +133,33 @@ def watermark_columns(source: dict) -> tuple[str, str]:
     raise ValueError(f"watermark_column '{source_column}' chưa được ánh xạ trong columns ({CONFIG_PATH.name})")
 
 
+def check_reload_window(window: ReloadWindow, last_watermark) -> None:
+    """Chỉ cho xử lý lại khoảng ngày ĐÃ nạp, không dùng để nạp phần mới.
+
+    Lý do: nếu nạp một khoảng nằm sau mốc, mốc nhảy qua các ngày ở giữa và các ngày đó bị bỏ sót mãi.
+    Vd mốc = 2026-12-05, xin xử lý lại 2026-12-08 -> dòng của 12-06, 12-07 không bao giờ được đọc.
+    """
+    if last_watermark is None:
+        raise ValueError("Nguồn này chưa nạp lần nào: hãy chạy bình thường (không truyền --from-date/--to-date)")
+
+    last_date = str(last_watermark)[:10]  # Oracle: datetime, CSV: 'YYYY-MM-DD' -> lấy 'YYYY-MM-DD'
+    if window[1].isoformat() > last_date:
+        raise ValueError(f"--to-date {window[1]} vượt quá ngày đã nạp {last_date}: phần chưa nạp hãy chạy bình thường")
+
+
 # =====================================================================
 # Bước 3: đọc phần mới của nguồn
-# Mỗi nguồn có 1 hàm đọc, cùng dạng: (spark, source, last_watermark) -> DataFrame, None = không có gì mới
+# Mỗi nguồn có 1 hàm đọc, cùng dạng: (spark, source, last_watermark, window) -> DataFrame, None = không có gì mới
 # =====================================================================
 
-def read_oracle(spark: SparkSession, source: dict, last_watermark) -> DataFrame:
-    """Đọc từ Oracle các dòng có watermark_column mới hơn mốc. Chưa có mốc (lần đầu) thì đọc cả bảng."""
+def read_oracle(spark: SparkSession, source: dict, last_watermark, window: ReloadWindow | None = None) -> DataFrame:
+    """Đọc từ Oracle các dòng có watermark_column mới hơn mốc. Chưa có mốc (lần đầu) thì đọc cả bảng.
+    Có window (xử lý lại): bỏ qua mốc, đọc các dòng có watermark_column trong khoảng ngày đó."""
     query = _oracle_select(source)
-    condition = build_incremental_predicate(source["watermark_column"], last_watermark)
+    if window:
+        condition = build_window_predicate(source["watermark_column"], *window)
+    else:
+        condition = build_incremental_predicate(source["watermark_column"], last_watermark)
     if condition:
         query += f" WHERE {condition}"
 
@@ -181,12 +206,12 @@ def _read_in_parallel(spark: SparkSession, reader: DataFrameReader, query: str, 
     )
 
 
-def read_csv(spark: SparkSession, source: dict, last_watermark) -> DataFrame | None:
-    """Đọc các file data/<folder>/YYYY-MM-DD.csv có ngày mới hơn mốc. Không có file mới thì trả về None.
+def read_csv(spark: SparkSession, source: dict, last_watermark, window: ReloadWindow | None = None) -> DataFrame | None:
+    """Đọc các file data/<folder>/YYYY-MM-DD.csv cần nạp (xem _csv_files_to_read). Không có file nào thì trả về None.
 
     Mọi cột đọc lên đều là chuỗi (ép kiểu ở bước 4). Thêm tên file và ngày của file vào từng dòng.
     """
-    files = _new_csv_files(DATA_ROOT / source["folder"], last_watermark)
+    files = _csv_files_to_read(DATA_ROOT / source["folder"], last_watermark, window)
     if not files:
         return None
 
@@ -202,15 +227,21 @@ def read_csv(spark: SparkSession, source: dict, last_watermark) -> DataFrame | N
     })
 
 
-def _new_csv_files(folder: Path, last_date: str | None) -> list[Path]:
-    """Các file đặt tên đúng dạng YYYY-MM-DD.csv và có ngày mới hơn ngày đã nạp (chưa nạp lần nào: lấy hết)."""
-    new_files = []
+def _csv_files_to_read(folder: Path, last_date: str | None, window: ReloadWindow | None = None) -> list[Path]:
+    """Các file đặt tên đúng dạng YYYY-MM-DD.csv cần đọc:
+        - bình thường: ngày mới hơn ngày đã nạp (chưa nạp lần nào: lấy hết)
+        - xử lý lại  : ngày nằm trong window, vd (2026-12-05, 2026-12-06) -> 2026-12-05.csv, 2026-12-06.csv
+    """
+    files = []
     for file in sorted(folder.glob("*.csv")):
         if not CSV_FILE_NAME.fullmatch(file.name):
             logger.warning(f"Bỏ qua file sai tên (cần YYYY-MM-DD.csv): {file}")
-        elif last_date is None or file.stem > last_date:  # file.stem = tên file bỏ đuôi .csv
-            new_files.append(file)
-    return new_files
+        elif window:
+            if window[0].isoformat() <= file.stem <= window[1].isoformat():  # file.stem = tên file bỏ đuôi .csv
+                files.append(file)
+        elif last_date is None or file.stem > last_date:
+            files.append(file)
+    return files
 
 
 READERS = {"oracle": read_oracle, "csv": read_csv}
@@ -287,8 +318,10 @@ def cast_failure_checks(df: DataFrame, source: dict, schema: dict[str, str]) -> 
 # Luồng nạp 1 bảng (bước 1 -> 5)
 # =====================================================================
 
-def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, record: TableRunRecord) -> None:
-    """Nạp phần mới của 1 nguồn vào 1 bảng Bronze. Kết quả (số dòng, mốc, snapshot) ghi vào record."""
+def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, record: TableRunRecord,
+               window: ReloadWindow | None = None) -> None:
+    """Nạp phần mới của 1 nguồn vào 1 bảng Bronze. Kết quả (số dòng, mốc, snapshot) ghi vào record.
+    window: xử lý lại khoảng ngày này thay vì đọc phần mới (xem check_reload_window)."""
     system, name = source["system"], table["name"]
 
     # Bước 1
@@ -297,9 +330,11 @@ def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, 
     # Bước 2: mốc chỉ tính trên các dòng của nguồn này
     source_watermark, bronze_watermark = watermark_columns(source)
     last_watermark = get_last_watermark(spark, target, bronze_watermark, system)
+    if window:
+        check_reload_window(window, last_watermark)
 
     # Bước 3
-    rows = READERS[system](spark, source, last_watermark)
+    rows = READERS[system](spark, source, last_watermark, window)
     if rows is None:
         logger.info(f"[{name}] {describe_source(source)}: không có dữ liệu mới")
         record.set_watermarks(last_watermark, last_watermark)
@@ -316,7 +351,10 @@ def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, 
         ).first().asDict()
 
         record.rows_read = stats["row_count"]
-        record.set_watermarks(last_watermark, stats["new_watermark"] or last_watermark)
+        if window:  # xử lý lại: ghi khoảng ngày đã đọc lại; mốc nạp của bảng không đổi
+            record.set_watermarks(window[0], window[1])
+        else:
+            record.set_watermarks(last_watermark, stats["new_watermark"] or last_watermark)
         if system == "csv":
             record.source_file_count = rows.select("_source_file").distinct().count()
 
@@ -332,7 +370,8 @@ def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, 
         # Bước 4
         bronze = add_metadata(map_columns(rows, source, schema), ctx, system)
 
-        # Bước 5: thêm vào cuối. Lần nạp đầu của nguồn này (chưa có mốc) thì thay dữ liệu cũ của chính nguồn đó
+        # Bước 5: thêm vào cuối. Lần nạp đầu của nguồn này (chưa có mốc) thì thay dữ liệu cũ của chính nguồn đó.
+        # Xử lý lại luôn là thêm vào cuối (check_reload_window đã bảo đảm có mốc)
         write_bronze(bronze, target, system, first_load=last_watermark is None)
     finally:
         rows.unpersist()
@@ -348,20 +387,36 @@ def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, 
 
 def parse_args(table_names: list[str]) -> argparse.Namespace:
     # Airflow truyền thêm: --batch-code, --dag-id, --task-id, --try-number (để ghi nhật ký)
+    # và --from-date / --to-date (chuỗi rỗng khi chạy theo lịch)
     parser = argparse.ArgumentParser(description="Nạp nguồn -> Bronze")
     parser.add_argument("--source", required=True, choices=list(READERS), help="Hệ thống nguồn cần nạp")
     parser.add_argument("--tables", nargs="+", choices=table_names, default=table_names,
                         help="Bảng cần nạp, bỏ trống = tất cả")
+    parser.add_argument("--from-date", type=_optional_date, help="Xử lý lại từ ngày YYYY-MM-DD (đi cùng --to-date)")
+    parser.add_argument("--to-date", type=_optional_date, help="Xử lý lại đến hết ngày YYYY-MM-DD")
     add_run_context_args(parser)
-    return parser.parse_args()
+    args = parser.parse_args()
+
+    if (args.from_date is None) != (args.to_date is None):
+        parser.error("--from-date và --to-date phải đi cùng nhau")
+    if args.from_date and args.from_date > args.to_date:
+        parser.error("--from-date phải nhỏ hơn hoặc bằng --to-date")
+    return args
+
+
+def _optional_date(text: str) -> date | None:
+    """'2026-12-05' -> date(2026, 12, 5). Chuỗi rỗng (Airflow chạy theo lịch, không có config) -> None."""
+    return date.fromisoformat(text) if text else None
 
 
 def main() -> None:
     args = parse_args([table["name"] for table in load_table_configs(CONFIG_PATH)])
     system = args.source
+    window = (args.from_date, args.to_date) if args.from_date else None
     ctx = RunContext.from_args(args, job_name=f"{system}_ingestor")
     logger.extra["batch_id"] = ctx.batch_code
-    logger.info(f"source={system} tables={args.tables} batch_code={ctx.batch_code} batch_id={ctx.batch_id}")
+    logger.info(f"source={system} tables={args.tables} window={window} "
+                f"batch_code={ctx.batch_code} batch_id={ctx.batch_id}")
 
     run_log = RunAuditLogger(ctx)  # Bước 6: nhật ký chạy -> audit.etl_run_log
     spark = get_spark_session(app_name=f"{system}_bronze_ingestor")
@@ -369,9 +424,10 @@ def main() -> None:
     try:
         for table, source in load_sources(system, args.tables):
             target_table = f"{table['catalog']}.{table['namespace']}.{table['name']}"
+            load_mode = "reload" if window else source["load_mode"]  # audit phân biệt lần xử lý lại
             try:
-                with run_log.track(target_table, system, describe_source(source), source["load_mode"]) as record:
-                    load_table(spark, table, source, ctx, record)
+                with run_log.track(target_table, system, describe_source(source), load_mode) as record:
+                    load_table(spark, table, source, ctx, record, window)
             except Exception:
                 # Một bảng lỗi thì ghi nhận rồi nạp tiếp các bảng còn lại
                 logger.exception(f"[{table['name']}] Nạp lỗi")

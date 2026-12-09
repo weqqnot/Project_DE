@@ -125,6 +125,8 @@ docker exec airflow-scheduler airflow dags unpause sales_pipeline
 
 ## 4. Xoá dữ liệu để nạp lại từ đầu
 
+> Có sự cố cần lùi **một lô** đã nạp sai, dựng lại **một bảng**, xử lý dòng quarantine hoặc phản ứng email cảnh báo: xem [platform/runbook-xu-ly-lai.md](platform/runbook-xu-ly-lai.md).
+
 ### Cách 1 — Qua Trino (đơn giản, từng bảng; cần Trino đang chạy)
 ```bash
 # Mỗi entity có 1 bảng Bronze chung cho 2 nguồn; chỉ xoá 1 nguồn thì lọc theo _source_system
@@ -177,3 +179,53 @@ Bảng trống → watermark rỗng → ingestor tự nạp toàn bộ (ghi đè
   # CALL lakehouse.system.rollback_to_snapshot('bronze.sales', <snapshot_id>)
   ```
 - **Không dùng `docker compose down -v` để "xoá dữ liệu"** — xoá luôn volume Postgres = mất metadata Airflow, Superset và Iceberg catalog. Dừng stack thì dùng `docker compose stop`.
+
+---
+
+## 5. Chạy bù & xử lý lại một khoảng ngày (backfill)
+
+Pipeline đọc theo **mốc (watermark) lấy từ chính bảng đích**, không theo `logical_date` của Airflow. Vì vậy:
+
+| Nhu cầu | Cách làm |
+|---|---|
+| Lỡ vài ngày không chạy | Chạy `full_pipeline_DAG` **1 lần, không config** (hoặc đợi lịch 07:00). Job tự đọc hết phần chưa nạp |
+| Xử lý lại khoảng ngày **đã nạp** (nguồn sửa dữ liệu, sửa bug logic) | Trigger `full_pipeline_DAG` **kèm config** `from_date` / `to_date` (bên dưới) |
+
+**Không dùng `airflow dags backfill`**: mỗi ngày backfill chỉ đọc "phần mới", không xử lý lại đúng ngày đó.
+
+### Cách kích hoạt xử lý lại
+
+**Giao diện Airflow** (http://localhost:8083): `full_pipeline_DAG` → ▶ → **Trigger DAG w/ config** → điền **Xử lý lại từ ngày** / **đến ngày** → **Trigger**.
+
+**Dòng lệnh** (PowerShell 5.1 phải viết `\"` trong JSON, nếu không dấu `"` bị mất khi chuyển cho docker):
+```powershell
+docker compose exec airflow-scheduler airflow dags trigger full_pipeline_DAG --conf '{\"from_date\":\"2026-12-05\",\"to_date\":\"2026-12-07\"}'
+```
+
+Chỉ muốn nạp lại Bronze: trigger DAG `bronze` với cùng config; Silver/Gold nhận dữ liệu ở lượt chạy sau.
+
+### Điều gì xảy ra
+1. **Bronze** (`bronze_ingestor.py --from-date ... --to-date ...`): bỏ qua mốc, đọc lại khoảng ngày
+   - Oracle: `updated_at >= from_date AND updated_at < to_date + 1 ngày`
+   - CSV: các file `data/<bảng>/YYYY-MM-DD.csv` có ngày trong khoảng
+   - **Ghi thêm** vào Bronze (dòng trùng phân biệt bằng `_batch_code`), audit ghi `load_mode = 'reload'`
+2. **Silver / Gold** không cần làm gì: mốc của 2 tầng này là thời điểm nạp (`_ingested_at`, `_silver_updated_at`) nên tự nhận các dòng vừa nạp lại rồi MERGE theo khoá. Bản cũ hơn không đè bản mới hơn; tracked columns không đổi thì SCD2 không sinh version mới.
+3. **Quarantine** ghi thêm lần nữa các dòng lỗi của khoảng đó (append-only) → đếm số dòng lỗi theo `batch_code`.
+
+### Điều kiện
+- 4 DAG `full_pipeline_DAG`, `bronze`, `silver`, `gold` đang **unpause** (DAG con bị pause → lượt chạy treo ở *queued*).
+- `to_date` **không vượt ngày đã nạp gần nhất** (vượt → task bronze Failed). Lý do: nạp khoảng nằm sau mốc làm mốc nhảy qua các ngày ở giữa → các ngày đó bị bỏ sót mãi. Xem mốc hiện tại:
+  ```sql
+  SELECT _source_system, max(updated_at) AS moc_oracle, max(_file_date) AS moc_csv
+  FROM iceberg.bronze.sales GROUP BY 1;
+  ```
+- Mỗi lượt 1 khoảng liền nhau; `max_active_runs=1` nên lượt sau xếp hàng chờ lượt trước.
+
+### Kiểm tra kết quả
+```sql
+SELECT target_table, source_system, status, watermark_from, watermark_to, rows_read, rows_written, started_at
+FROM iceberg.audit.etl_run_log
+WHERE load_mode = 'reload'
+ORDER BY started_at DESC;
+```
+`watermark_from` / `watermark_to` = khoảng ngày đã xử lý lại; `rows_read` = số dòng của khoảng đó. Các task silver/gold cùng `batch_code` (run id) phải `SUCCESS`.

@@ -3,7 +3,7 @@
 Luồng điều phối tuần tự (từ trên xuống dưới):
     `bronze` (Oracle & CSV -> Bronze)
         >> `silver` (DQ & SCD2/SCD1 -> Silver: Customers, Products, Stores -> Sales)
-        >> `gold`   (Star Schema -> Gold: Dims -> Fact -> Dim Customers -> lakehouse://gold)
+        >> `gold`   (Star Schema -> Gold: Dims -> Fact -> agg_customer_segment -> lakehouse://gold)
         >> `pipeline_completed`
 
 Nguyên tắc thiết kế & vận hành:
@@ -13,16 +13,24 @@ Nguyên tắc thiết kế & vận hành:
        `allowed_states=["success"]`, `failed_states=["failed"]` -> tầng sau chỉ chạy khi tầng trước thành công.
     3. Retry đúng chỗ:
        - Ở Master DAG: đặt `retries=0` cho các task trigger (nếu DAG con fail, không tự trigger lại mù quáng).
-       - Ở DAG con: cấu hình retry trong `DAG_ARGS` xử lý lỗi tạm thời; lỗi logic/cấu hình không retry
-         (dùng `AirflowFailException`), còn lỗi dữ liệu được tách vào bảng quarantine ở Silver.
-    4. Backfill có kiểm soát & Idempotent:
-       - Truyền thống nhất `logical_date="{{ logical_date }}"` và `reset_dag_run=True` từ Master xuống DAG con.
-       - Kết hợp `max_active_runs=1` để chạy tuần tự từng ngày khi backfill (`airflow dags backfill -s ... -e ... full_pipeline_DAG`).
-       - Các job Spark đọc theo watermark / merge khóa tự nhiên nên đảm bảo tính idempotent, và tự ghi
-         số dòng đọc/ghi + đối chiếu (`DQ-08`) vào `iceberg.audit.etl_run_log`.
+       - Ở DAG con: `retries=1` trong `DAG_ARGS` cho lỗi tạm thời (mất kết nối, hết bộ nhớ...).
+         Kiểm tra DQ không đạt (DQ-06/07/08) thì job thoát mã 3 -> `SparkJobOperator` báo
+         `AirflowFailException`, task Failed ngay, không thử lại (chạy lại vẫn lỗi y hệt).
+         Dòng lỗi (DQ-01..05) không làm task lỗi: được tách vào bảng quarantine ở Silver.
+    4. Chạy lại & xử lý lại:
+       - Job đọc theo mốc (watermark) lấy từ chính bảng đích, KHÔNG theo logical_date.
+         -> Lỡ vài ngày không chạy: chỉ cần chạy 1 lần, job tự đọc hết phần chưa nạp.
+         -> KHÔNG dùng `airflow dags backfill`: mỗi ngày backfill chỉ đọc "phần mới", không xử lý lại đúng ngày đó.
+       - Xử lý lại một khoảng ngày ĐÃ nạp (nguồn sửa dữ liệu, sửa bug logic): Trigger DAG w/ config
+         {"from_date": "2026-12-05", "to_date": "2026-12-05"}. Bronze đọc lại khoảng đó (ghi thêm); Silver/Gold tự nhận
+         các dòng vừa nạp lại vì mốc của 2 tầng này là thời điểm nạp (_ingested_at, _silver_updated_at).
+       - Silver/Gold MERGE theo khóa, bản cũ hơn không đè bản mới hơn -> chạy lại nhiều lần cho cùng kết quả.
+         Số dòng đọc/ghi + đối chiếu (DQ-08) ghi vào audit.etl_run_log (load_mode = 'reload' khi xử lý lại).
+       - `reset_dag_run=True` + `max_active_runs=1`: chạy lại cùng logical_date không bị trùng, không chạy chồng.
 """
 
 from airflow import DAG
+from airflow.models.param import Param
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 
@@ -34,12 +42,15 @@ TRIGGER_COMMON_ARGS = {
     "poke_interval": 15,
     "allowed_states": ["success"],
     "failed_states": ["failed"],
-    "logical_date": "{{ logical_date }}",  # Đồng bộ mốc thời gian khi chạy lịch hoặc backfill
-    "reset_dag_run": True,                 # Idempotent: cho phép chạy lại / backfill cùng logical_date
+    "logical_date": "{{ logical_date }}",  # DAG con dùng cùng logical_date với Master
+    "reset_dag_run": True,                 # Chạy lại cùng logical_date thì thay lượt cũ, không báo trùng
     "retries": 0,
     "conf": {
         "triggered_by": "{{ dag.dag_id }}",
         "parent_run_id": "{{ run_id }}",
+        # Xử lý lại khoảng ngày (để trống = chạy bình thường). Chỉ DAG bronze dùng, xem RELOAD_ARGS
+        "from_date": "{{ params.from_date or '' }}",
+        "to_date": "{{ params.to_date or '' }}",
     },
 }
 
@@ -48,6 +59,13 @@ with DAG(
     schedule="@daily",
     tags=["master", "orchestrator", "medallion"],
     doc_md=__doc__,
+    # Form "Trigger DAG w/ config" trên giao diện Airflow; chạy theo lịch thì cả 2 để trống
+    params={
+        "from_date": Param(None, type=["null", "string"], format="date",
+                           title="Xử lý lại từ ngày", description="Để trống = chạy bình thường theo mốc"),
+        "to_date": Param(None, type=["null", "string"], format="date",
+                         title="Xử lý lại đến ngày", description="Phải <= ngày đã nạp gần nhất"),
+    },
     **DAG_ARGS,
 ):
     run_bronze = TriggerDagRunOperator(

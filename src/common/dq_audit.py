@@ -26,6 +26,11 @@ COLUMNS = [
 
 DQ_TABLE = "dq_check_results"  # DDL: src/sql/ddl/audit/dq_check_results.sql
 
+# Job thoát với mã này khi chỉ có lỗi DQ: Airflow cho task FAILED ngay, không thử lại,
+# vì chạy lại vẫn đọc đúng lô dữ liệu đó và ra cùng kết quả.
+# Xem infrastructure/airflow/plugins/spark_job_operator.py
+DQ_FAILED_EXIT_CODE = 3
+
 
 class DataQualityError(Exception):
     """Có check mức ERROR / BLOCKER bị FAIL."""

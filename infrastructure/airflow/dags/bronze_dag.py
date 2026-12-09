@@ -6,7 +6,7 @@
     2. `csv`:    nạp 4 bảng (customers, products, stores, sales) từ thư mục CSV.
 - Với từng bảng, task Oracle chạy trước rồi mới tới CSV (`oracle_<table> >> csv_<table>`)
   để 2 nguồn ghi tuần tự vào cùng 1 bảng Iceberg `lakehouse.bronze.<table>`, tránh xung đột ghi.
-- Nếu nguồn nào không có dữ liệu mới -> `IngestOperator` tự động chuyển trạng thái `Skipped` (exit code 99).
+- Nếu nguồn nào không có dữ liệu mới -> `SparkJobOperator` tự động chuyển trạng thái `Skipped` (exit code 99).
 """
 
 from airflow import DAG

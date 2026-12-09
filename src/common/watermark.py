@@ -1,5 +1,6 @@
 """Tìm giá trị watermark đã xử lý đến đâu, rồi dùng giá trị đó để lần sau chỉ đọc các dòng mới hơn"""
 
+from datetime import date, timedelta
 from functools import reduce
 
 from pyspark.sql import DataFrame, SparkSession
@@ -49,3 +50,15 @@ def build_incremental_predicate(watermark_column: str, last_value) -> str | None
         return None
     value = last_value.strftime("%Y-%m-%d %H:%M:%S.%f")
     return f"\"{watermark_column}\" > TO_TIMESTAMP('{value}', 'YYYY-MM-DD HH24:MI:SS.FF6')"
+
+
+# Điều kiện Oracle lấy các dòng trong một khoảng ngày (dùng khi xử lý lại)
+def build_window_predicate(watermark_column: str, from_date: date, to_date: date) -> str:
+    """Lấy trọn các ngày từ from_date đến hết to_date, theo giá trị lưu trong Oracle.
+
+    Vd ("updated_at", 2026-12-05, 2026-12-06)
+       -> "updated_at" >= DATE '2026-12-05' AND "updated_at" < DATE '2026-12-07'
+    """
+    day_after = to_date + timedelta(days=1)
+    return (f"\"{watermark_column}\" >= DATE '{from_date.isoformat()}' "
+            f"AND \"{watermark_column}\" < DATE '{day_after.isoformat()}'")

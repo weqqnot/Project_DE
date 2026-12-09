@@ -18,10 +18,9 @@ from html import escape
 
 from airflow.datasets import Dataset
 from airflow.operators.empty import EmptyOperator
-from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
 from airflow.utils.email import send_email
 
-from ingest_operator import IngestOperator
+from spark_job_operator import SparkJobOperator
 
 SRC = "/opt/airflow/src"  # thư mục src/ mount vào container (docker-compose.yml)
 
@@ -63,7 +62,7 @@ DAG_ARGS = {
     # Nạp lần đầu silver.sales (~10M dòng) mất 35 phút - 1h; các lần sau chỉ đọc phần mới
     "dagrun_timeout": timedelta(hours=4),
     "default_args": {
-        "retries": 1,
+        "retries": 1,  # chỉ cho lỗi tạm thời; lỗi DQ không thử lại (spark_job_operator.py)
         "retry_delay": timedelta(minutes=5),
         "execution_timeout": timedelta(hours=3),
     },
@@ -79,6 +78,13 @@ RUN_CONTEXT_ARGS = [
     "--try-number", "{{ ti.try_number }}",
 ]
 
+# Xử lý lại một khoảng ngày ở Bronze: Trigger DAG kèm config {"from_date": "2026-12-05", "to_date": "2026-12-05"}.
+# Chạy theo lịch (không có config) -> chuỗi rỗng -> bronze_ingestor đọc phần mới theo mốc như bình thường.
+RELOAD_ARGS = [
+    "--from-date", "{{ (dag_run.conf or {}).get('from_date') or '' }}",
+    "--to-date", "{{ (dag_run.conf or {}).get('to_date') or '' }}",
+]
+
 # Pool "spark" có 1 slot (tạo trong airflow-init, docker-compose.yml): worker Spark chỉ có 2 core / 2G,
 # nên mọi job Spark của mọi DAG chạy lần lượt; job chưa tới lượt chờ ở trạng thái scheduled.
 SPARK_ARGS = {"conn_id": "spark_default", "deploy_mode": "client", "pool": "spark"}
@@ -88,25 +94,27 @@ SPARK_ARGS = {"conn_id": "spark_default", "deploy_mode": "client", "pool": "spar
 # 3. Hàm tạo task cho từng tầng
 # =====================================================================
 
-def bronze_task(table: str, source: str, task_id: str | None = None) -> IngestOperator:
+def bronze_task(table: str, source: str, task_id: str | None = None) -> SparkJobOperator:
     """Nạp 1 nguồn (oracle | csv) của 1 bảng vào Bronze. Không có dữ liệu mới -> task Skipped.
+    DAG chạy kèm config from_date/to_date -> xử lý lại khoảng ngày đó (xem RELOAD_ARGS).
 
     task_id: mặc định 'bronze_<source>' (dùng cho DAG riêng từng bảng).
              Khi gom nhiều bảng vào chung 1 TaskGroup (như full_pipeline_DAG), truyền thêm
              task_id=f'bronze_{table}_{source}' để tránh trùng task_id.
     """
-    return IngestOperator(
+    return SparkJobOperator(
         task_id=task_id or f"bronze_{source}",
         application=f"{SRC}/ingestion/bronze_ingestor.py",
-        application_args=["--source", source, "--tables", table, *RUN_CONTEXT_ARGS],
+        application_args=["--source", source, "--tables", table, *RELOAD_ARGS, *RUN_CONTEXT_ARGS],
         trigger_rule="all_done",  # 2 nguồn độc lập: Oracle lỗi / không có gì mới thì CSV vẫn chạy
         **SPARK_ARGS,
     )
 
 
-def silver_task(table: str) -> SparkSubmitOperator:
-    """Bronze -> Silver. Chỉ chạy khi có ít nhất 1 nguồn có dữ liệu mới và không nguồn nào lỗi."""
-    return SparkSubmitOperator(
+def silver_task(table: str) -> SparkJobOperator:
+    """Bronze -> Silver. Chỉ chạy khi có ít nhất 1 nguồn có dữ liệu mới và không nguồn nào lỗi.
+    Kiểm tra DQ không đạt -> task Failed ngay, không thử lại (xem spark_job_operator.py)."""
+    return SparkJobOperator(
         task_id=f"silver_{table}",
         application=f"{SRC}/transform/silver_runner.py",
         application_args=["--tables", table, *RUN_CONTEXT_ARGS],
@@ -115,10 +123,11 @@ def silver_task(table: str) -> SparkSubmitOperator:
     )
 
 
-def gold_task(table: str) -> SparkSubmitOperator:
+def gold_task(table: str) -> SparkJobOperator:
     """Silver -> Gold. Chạy cả khi Silver không có gì mới, vì bảng khác có thể đã đổi
-    (vd khách đổi tên -> dim_customers). Dim chỉ ghi dòng thay đổi, fact chỉ đọc phần mới."""
-    return SparkSubmitOperator(
+    (vd khách đổi tên -> dim_customers). Dim chỉ ghi dòng thay đổi, fact chỉ đọc phần mới.
+    Kiểm tra DQ không đạt -> task Failed ngay, không thử lại (xem spark_job_operator.py)."""
+    return SparkJobOperator(
         task_id=f"gold_{table}",
         application=f"{SRC}/serving/gold_runner.py",
         application_args=["--tables", table, *RUN_CONTEXT_ARGS],
