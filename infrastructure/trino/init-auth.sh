@@ -5,34 +5,36 @@ umask 077
 cd /work
 mkdir -p files
 
-if [ ! -e trino.env ]; then
-    shared_secret=$(openssl rand -hex 64)
-    printf 'TRINO_INTERNAL_SHARED_SECRET=%s\n' "$shared_secret" > trino.env
+if [ ! -e files/shared_secret ]; then
+    openssl rand -hex 64 > files/shared_secret
 fi
 
-if [ ! -d files/tls ]; then
-    work_dir=$(mktemp -d)
-    staged_tls=$(mktemp -d files/.tls.XXXXXX)
-    trap 'rm -rf "$work_dir" "$staged_tls"' EXIT
+if [ ! -e files/tls/trino.pem ]; then
+    mkdir -p files/tls
+    cd files/tls
 
     openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 366 \
         -subj '/CN=Project DE Trino Lab CA' \
         -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
         -addext 'keyUsage=critical,keyCertSign,cRLSign' \
-        -keyout "$work_dir/ca.key" -out "$staged_tls/ca.crt"
+        -keyout ca.key -out ca.crt
+
     openssl req -new -newkey rsa:2048 -noenc -subj '/CN=localhost' \
-        -keyout "$work_dir/trino.key" -out "$work_dir/trino.csr"
-    cat > "$work_dir/server.ext" <<'EOF'
-basicConstraints=critical,CA:FALSE
-keyUsage=critical,digitalSignature,keyEncipherment
-extendedKeyUsage=serverAuth
-subjectAltName=DNS:localhost,DNS:trino
-EOF
-    openssl x509 -req -in "$work_dir/trino.csr" -CA "$staged_tls/ca.crt" \
-        -CAkey "$work_dir/ca.key" -sha256 -days 365 -extfile "$work_dir/server.ext" \
-        -out "$work_dir/trino.crt"
-    cat "$work_dir/trino.crt" "$work_dir/trino.key" > "$staged_tls/trino.pem"
-    mv -T "$staged_tls" files/tls
+        -keyout trino.key -out trino.csr
+
+    printf '%s\n' \
+        'basicConstraints=critical,CA:FALSE' \
+        'keyUsage=critical,digitalSignature,keyEncipherment' \
+        'extendedKeyUsage=serverAuth' \
+        'subjectAltName=DNS:localhost,DNS:trino' > server.ext
+
+    openssl x509 -req -in trino.csr -CA ca.crt -CAkey ca.key \
+        -sha256 -days 365 -extfile server.ext -out trino.crt
+
+    cat trino.crt trino.key > trino.pem
+    rm -f ca.key trino.key trino.csr trino.crt server.ext ca.srl
+
+    cd /work
 fi
 
 mkdir -p public
@@ -43,14 +45,21 @@ chmod 644 public/ca.crt
 password_file=files/password.db
 touch "$password_file"
 
-for username in "$@"; do
-    if cut -d: -f1 "$password_file" | grep -Fxq -- "$username"; then
-        printf 'Existing Trino account: %s\n' "$username"
-        continue
-    fi
+for username in hocvien superset_service airflow_service; do
+    case "$username" in
+        hocvien)          password="$TRINO_HOCVIEN_PASSWORD" ;;
+        superset_service) password="$TRINO_SUPERSET_PASSWORD" ;;
+        airflow_service)  password="$TRINO_AIRFLOW_PASSWORD" ;;
+    esac
 
-    printf 'Choose a password for Trino account %s.\n' "$username"
-    htpasswd -B -C 10 "$password_file" "$username"
+    if grep -q "^$username:" "$password_file"; then
+        echo "Tai khoan Trino $username da co, bo qua"
+    else
+        echo "$password" | htpasswd -i -B -C 10 "$password_file" "$username"
+        echo "Da tao tai khoan Trino $username"
+    fi
 done
 
-printf '%s\n' 'Trino authentication files are ready.'
+chown -R 1000:1000 files
+
+echo "Xac thuc Trino da san sang"

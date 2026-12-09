@@ -301,20 +301,35 @@ services:
       retries: 5
       start_period: 20s
 
+  trino-auth-init:
+    image: httpd:2.4.71
+    container_name: trino-auth-init
+    mem_limit: 128m
+    logging: *default-logging
+    entrypoint: [ "/bin/sh", "/init-auth.sh" ]
+    environment:
+      TRINO_HOCVIEN_PASSWORD: ${TRINO_HOCVIEN_PASSWORD:?Thieu TRINO_HOCVIEN_PASSWORD trong .env}
+      TRINO_SUPERSET_PASSWORD: ${TRINO_SUPERSET_PASSWORD:?Thieu TRINO_SUPERSET_PASSWORD trong .env}
+      TRINO_AIRFLOW_PASSWORD: ${TRINO_AIRFLOW_PASSWORD:?Thieu TRINO_AIRFLOW_PASSWORD trong .env}
+    volumes:
+      - ./infrastructure/trino/init-auth.sh:/init-auth.sh:ro
+      - ./infrastructure/trino/.auth:/work
+    network_mode: none
+
   trino:
     image: trinodb/trino:455
     container_name: trino
     mem_limit: 1536m
     logging: *default-logging
     restart: unless-stopped
-    env_file:
-      - path: ./infrastructure/trino/.auth/trino.env
-        required: false
+    entrypoint: [ "/bin/sh", "-c", "export TRINO_INTERNAL_SHARED_SECRET=\"$$(cat /run/trino-auth/shared_secret)\" && exec /usr/lib/trino/bin/run-trino" ]
     environment:
       <<: *s3-env
       ORACLE_APP_USER: ${ORACLE_APP_USER}
       ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     depends_on:
+      trino-auth-init:
+        condition: service_completed_successfully
       iceberg-rest:
         condition: service_healthy
     ports:
@@ -367,6 +382,8 @@ services:
     depends_on:
       airflow-init:
         condition: service_completed_successfully
+      trino-auth-init:
+        condition: service_completed_successfully
     entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: [ "bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow webserver" ]
     ports:
@@ -387,6 +404,8 @@ services:
     stop_grace_period: 30s
     depends_on:
       airflow-init:
+        condition: service_completed_successfully
+      trino-auth-init:
         condition: service_completed_successfully
       iceberg-rest:
         condition: service_healthy
@@ -427,10 +446,17 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      trino-auth-init:
+        condition: service_completed_successfully
     environment:
       <<: *superset-env
       SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER}
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+      TRINO_SUPERSET_PASSWORD: ${TRINO_SUPERSET_PASSWORD:?Thieu TRINO_SUPERSET_PASSWORD trong .env}
+    volumes:
+      - ./infrastructure/superset:/app/pythonpath
+      - superset_home:/app/superset_home
+      - ./infrastructure/trino/.auth/public:/trino-ca:ro
     entrypoint: /bin/bash
     command:
       - -c
@@ -448,6 +474,7 @@ services:
             --email "admin@example.com"
         fi
         superset init
+        python /app/pythonpath/dang_ky_trino.py
 
   superset:
     <<: *superset-common
