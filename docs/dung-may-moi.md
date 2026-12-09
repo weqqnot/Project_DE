@@ -258,31 +258,33 @@ Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi ch�
 
 ---
 
-## Bước 7. Kiểm tra hạ tầng bằng một lệnh
+## Bước 7. Mở thử giao diện các service
 
-**Để làm gì:** một script chỉ đọc, tự kiểm tra 13 điểm quan trọng: service, MinIO, catalog, Spark, Trino, phân quyền, Superset, sao lưu, chứng chỉ, RAM, log và Oracle nguồn.
+**Để làm gì:** xem tận mắt các service đã chạy được.
 
-**Làm:**
+**Làm:** mở lần lượt từng địa chỉ trong trình duyệt:
 
-```powershell
-python infrastructure/scripts/platform_check.py
-```
+| Service | Địa chỉ |
+|---|---|
+| MinIO Console | http://localhost:9001 |
+| Spark Master UI | http://localhost:8080 |
+| Trino UI | https://localhost:8082 |
+| Airflow | http://localhost:8083 |
+| Superset | http://localhost:8088 |
 
-**Đúng khi thấy:** mỗi dòng bắt đầu bằng `[PASS]`, trừ các mục sau là **bình thường trên máy mới**:
-- **Mục 3, 5, 8** báo `FAIL`, vì chưa có namespace và bảng Gold. Các bảng này chỉ xuất hiện sau khi chạy pipeline ở bước 10.
-- **Mục 13** (`Oracle nguon`) báo `FAIL ... thieu bang nguon`, vì Oracle trên máy mới còn trống: dữ liệu Oracle thật chỉ nằm trên máy DE (xem lưu ý ở bước 9). Sau bước 9.1 mục này PASS.
-
-Sau bước 10, chạy lại lệnh này: phải đạt **13/13 PASS**.
+**Đúng khi thấy:** trang nào cũng mở được. Spark Master UI có **1 worker** ở trạng thái `ALIVE`. Trino UI là HTTPS với chứng chỉ tự ký, nên trình duyệt sẽ cảnh báo: bấm **Advanced → Proceed**.
 
 Sau khi hạ tầng khỏe mạnh, có thể làm theo hướng dẫn dựng Ops Dashboard (`docs/ops-dashboard-quickstart.md`, nhánh `ngntrongnam`) để tạo datasets/charts trên Superset và ghi snapshot Docker metrics vào PostgreSQL local.
 
-**Nếu lỗi:** mục nào FAIL thì đọc phần ghi chú cuối dòng của mục đó, rồi tra `docs/platform/runbook-ha-tang.md`.
+**Nếu lỗi:** trang không mở được thì xem log service đó bằng `docker compose logs --tail 50 <tên service>`, rồi tra `docs/platform/runbook-ha-tang.md`.
 
 ---
 
 ## Bước 8. Nối Superset với Trino
 
 **Để làm gì:** Superset là trang web để gõ SQL. Bước này chỉ cho Superset biết cách vào Trino.
+
+> Cách nhanh: `python infrastructure/scripts/dang_ky_trino_superset.py` làm tự động toàn bộ bước này (cần làm xong bước 5). Muốn tự bấm từng bước thì làm như dưới đây.
 
 **Làm:**
 1. Lấy nội dung chứng chỉ, rồi copy **toàn bộ** chữ được in ra, kể cả 2 dòng `BEGIN` và `END`:
@@ -329,9 +331,7 @@ SELECT current_user
 
 Máy mới chưa có dữ liệu nào, nên bước này tạo **1 dòng mẫu ở mỗi nguồn** cho 4 bảng: khách hàng, cửa hàng, sản phẩm, đơn hàng. Dữ liệu mẫu là dữ liệu giả.
 
-> **Dữ liệu thật (nhóm chốt ngày 08/12/2026, phương án C):** bộ dữ liệu Oracle thật chỉ nằm trên máy của DE, không có trong repo, và `.gitignore` cũng bỏ qua CSV trong `data/`. Máy khác **không dựng lại được** đúng số liệu của báo cáo: demo dữ liệu thật chạy trên máy DE. Máy khác dùng một trong hai cách:
-> - 1 dòng mẫu mỗi nguồn như bước này (kiểm hạ tầng chạy thông).
-> - Bộ dữ liệu thử có sẵn kết quả kỳ vọng và các dòng lỗi DQ cố ý, chạy trên stack thử riêng: `infrastructure/scripts/stack_thu.ps1 chuan-bi` rồi `bat`; đối soát bằng `infrastructure/scripts/doi_soat_du_lieu_thu.py`.
+> **Dữ liệu thật (nhóm chốt ngày 08/12/2026, phương án C):** bộ dữ liệu Oracle thật chỉ nằm trên máy của DE, không có trong repo, và `.gitignore` cũng bỏ qua CSV trong `data/`. Máy khác **không dựng lại được** đúng số liệu của báo cáo: demo dữ liệu thật chạy trên máy DE. Máy khác dùng 1 dòng mẫu mỗi nguồn như bước này để thấy hạ tầng chạy thông.
 >
 > Oracle không nằm trong sao lưu tự động (`pg-backup` chỉ sao lưu Postgres). Cách DE tự sao lưu: `docs/platform/van-hanh-platform.md` mục 5.
 
@@ -474,7 +474,7 @@ UNION ALL SELECT 'Silver', count(*) FROM iceberg.silver.sales
 UNION ALL SELECT 'Gold', count(*) FROM iceberg.gold.fact_sales
 ```
 
-7. Chạy lại script kiểm tra: `python infrastructure/scripts/platform_check.py`
+7. Chạy lại `docker compose ps -a`: mọi service vẫn `healthy`.
 
 **Đúng khi thấy:**
 - 4 DAG đều xanh.
@@ -527,7 +527,7 @@ docker compose up -d
 | Trino báo `Authentication failed` | Sai mật khẩu. Xem lại bước 5 |
 | Superset không thấy `Trino - Iceberg` trong SQL Lab | Chưa tích **Expose database in SQL Lab** ở bước 8.6 |
 | Đĩa đầy | `docker builder prune` (xoá cache build, an toàn) |
-| Lỗi khác | Chạy `python infrastructure/scripts/platform_check.py`, rồi tra `docs/platform/runbook-ha-tang.md` |
+| Lỗi khác | Xem log bằng `docker compose logs --tail 50 <tên service>`, rồi tra `docs/platform/runbook-ha-tang.md` |
 
 ---
 

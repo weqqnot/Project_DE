@@ -8,14 +8,13 @@ Khi sửa một file cấu hình, sửa luôn mục tương ứng ở đây tron
 
 Danh sách file:
 1. [`docker-compose.yml`](#1-docker-composeyml)
-2. [`docker-compose.test.yml`](#2-docker-composetestyml)
-3. [`.env.example`](#3-envexample)
-4. [`.gitignore`](#4-gitignore)
-5. [Dockerfile](#5-dockerfile)
-6. [`infrastructure/spark/conf/spark-defaults.conf`](#6-spark-defaultsconf)
-7. [Trino: `infrastructure/trino/`](#7-trino)
-8. [Script khởi tạo và vận hành (`.sh`)](#8-script-sh)
-9. [Python cấu hình](#9-python-cấu-hình)
+2. [`.env.example`](#2-envexample)
+3. [`.gitignore`](#3-gitignore)
+4. [Dockerfile](#4-dockerfile)
+5. [`infrastructure/spark/conf/spark-defaults.conf`](#5-spark-defaultsconf)
+6. [Trino: `infrastructure/trino/`](#6-trino)
+7. [Script khởi tạo và vận hành (`.sh`)](#7-script-sh)
+8. [Python cấu hình](#8-python-cấu-hình)
 
 ---
 
@@ -42,13 +41,13 @@ Danh sách file:
 
 | Khoá | Để làm gì / vì sao | Rollback |
 |---|---|---|
-| `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD` | Lấy chuỗi kết nối DB từ `render_db_conn.py`, để mật khẩu có ký tự đặc biệt vẫn ghép đúng (mục 9) | |
+| `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD` | Lấy chuỗi kết nối DB từ `render_db_conn.py`, để mật khẩu có ký tự đặc biệt vẫn ghép đúng (mục 8) | |
 | `AIRFLOW__CORE__FERNET_KEY` | **Bắt buộc.** Thiếu key thì Airflow lưu mật khẩu Connection/Variable dạng rõ trong Postgres. Sinh key: `docs/dung-may-moi.md` bước 4. Đổi key: đặt `moi,cu` rồi chạy `airflow rotate-fernet-key` | |
-| `AIRFLOW_CONN_SMTP_DEFAULT` | Connection `smtp_default` trỏ tới Mailpit. Thiếu nó, Airflow 2.9 đọc `[smtp] smtp_user/smtp_password` và in `section/key [smtp/smtp_user] not found` kèm `RemovedInAirflow3Warning` (Airflow 3 bỏ cách này). Login/mật khẩu ở đây **không phải bí mật**: Mailpit nhận mọi tài khoản. Muốn gửi qua SMTP thật (Gmail…), đặt `AIRFLOW_ALERT_SMTP_CONN_ID` sang connection riêng (mục 3) | Xoá dòng này và 2 biến `MP_SMTP_AUTH_*` của `mailpit` |
+| `AIRFLOW_CONN_SMTP_DEFAULT` | Connection `smtp_default` trỏ tới Mailpit. Thiếu nó, Airflow 2.9 đọc `[smtp] smtp_user/smtp_password` và in `section/key [smtp/smtp_user] not found` kèm `RemovedInAirflow3Warning` (Airflow 3 bỏ cách này). Login/mật khẩu ở đây **không phải bí mật**: Mailpit nhận mọi tài khoản. Muốn gửi qua SMTP thật (Gmail…), đặt `AIRFLOW_ALERT_SMTP_CONN_ID` sang connection riêng (mục 2) | Xoá dòng này và 2 biến `MP_SMTP_AUTH_*` của `mailpit` |
 | `AIRFLOW__WEBSERVER__WORKERS: 2` | Mặc định 4 worker gunicorn tốn khoảng 1,2 GB RAM; 2 là đủ cho lab | |
 | `AIRFLOW__WEBSERVER__WORKER_REFRESH_BATCH_SIZE: "0"` | Mặc định cứ 6000 giây webserver giết worker cũ, tạo worker mới, và mỗi lần gunicorn in `[ERROR] Worker (pid:..) was sent SIGTERM!`. DAG đã được lưu vào DB nên webserver không cần nạp lại code. `0` = tắt (theo `config.yml` của Airflow 2.9.3) | Xoá dòng (về mặc định 1) |
 | `AIRFLOW__CORE__EXECUTE_TASKS_NEW_PYTHON_INTERPRETER: "True"` | Mỗi task chạy trong tiến trình Python mới thay vì `fork()`. Python 3.12 cảnh báo `DeprecationWarning: ... use of fork() may lead to deadlocks` ở mọi task. Đổi lại mỗi task khởi động chậm hơn khoảng 1–2 giây | Xoá dòng |
-| `AIRFLOW_CONN_TRINO_DEFAULT`, `TRINO_CA_CERT` | Cách chuẩn để DAG/script đọc Trino: HTTPS 8443, mật khẩu, tài khoản `airflow_service` chỉ đọc `iceberg` (`etc/rules.json`). Dùng `BaseHook.get_connection("trino_default")` kèm CA ở `TRINO_CA_CERT`. Code mẫu: `infrastructure/scripts/platform_check.py` | |
+| `AIRFLOW_CONN_TRINO_DEFAULT`, `TRINO_CA_CERT` | Cách chuẩn để DAG/script đọc Trino: HTTPS 8443, mật khẩu, tài khoản `airflow_service` chỉ đọc `iceberg` (`etc/rules.json`). Dùng `BaseHook.get_connection("trino_default")` kèm CA ở `TRINO_CA_CERT`. | |
 | `AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK` | Scheduler mở `/health` ở cổng 8974 (chỉ trong container) cho healthcheck | |
 | `AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"` | Phân tích file DAG tuần tự (mặc định 2 tiến trình song song). Khi DB còn trống, 2 DAG cùng khai báo Dataset `lakehouse://...` được phân tích cùng lúc, cả hai INSERT vào bảng dataset, gây lỗi `duplicate key ... idx_uri_unique` và `Failed to write serialized DAG` (Airflow 2.9.3). Repo chỉ có khoảng 9 file DAG nên chạy tuần tự không chậm đáng kể | Xoá dòng (về 2) |
 
@@ -71,7 +70,7 @@ Danh sách file:
 
 ### `minio-init`
 
-- Chạy 1 lần rồi thoát: bật versioning và luật dọn bản cũ cho bucket, tạo user ứng dụng (chi tiết: `init-minio.sh`, mục 8).
+- Chạy 1 lần rồi thoát: bật versioning và luật dọn bản cũ cho bucket, tạo user ứng dụng (chi tiết: `init-minio.sh`, mục 7).
 - **`MINIO_APP_BUCKETS`:** các bucket user ứng dụng được dùng, cách nhau dấu phẩy. Phải gồm bucket của `CATALOG_WAREHOUSE`. Ví dụ máy đang dùng bucket `warehouse`: `warehouse,lakehouse`.
 
 ### `postgres`
@@ -84,7 +83,7 @@ Danh sách file:
 
 ### `pg-backup`
 
-- Sao lưu Postgres (catalog Iceberg, Airflow, Superset) mỗi 24 giờ ra `./backups/postgres` trên máy thật. Chi tiết: `pg_backup.sh`, mục 8.
+- Sao lưu Postgres (catalog Iceberg, Airflow, Superset) mỗi 24 giờ ra `./backups/postgres` trên máy thật. Chi tiết: `pg_backup.sh`, mục 7.
 - **`stop_grace_period: 30s`:** cho lượt `pg_dump` đang chạy kịp xong. Script có `trap`, nên khi rảnh thì thoát ngay. Rollback: xoá dòng.
 - **`BACKUP_DATABASES` để trống** = sao lưu mọi database. An toàn khi tên DB catalog bị đổi.
 - **Healthcheck:** `unhealthy` nếu lần sao lưu thành công gần nhất (`/backups/.last_success`) đã quá 36 giờ (2160 phút).
@@ -174,32 +173,13 @@ Danh sách file:
 
 ---
 
-## 2. `docker-compose.test.yml`
-
-**Stack thử cô lập**, chỉ để kiểm thử, không dùng cho stack chính. File này đè lên `docker-compose.yml` để dựng một bản sao tách biệt:
-- `name: lakehouse_test`: tên project cố định, nên kể cả quên `-p`, volume và network vẫn mang tiền tố `lakehouse_test_` và không đụng dữ liệu stack chính. Biến `COMPOSE_PROJECT_NAME` trong `.env` của worktree cũng phải là `lakehouse_test`.
-- Tên container có tiền tố `t-`, không trùng stack chính.
-- Cổng host cộng thêm 10000 (`ports: !override`), không tranh cổng.
-- `oracle-db` mount thêm `infrastructure/testdata/sinh-ra/oracle-init` vào `/container-entrypoint-initdb.d`. Image gvenzl chạy các file `*.sql` ở đây **một lần**, khi volume Oracle còn trống, để nạp **dữ liệu giả**.
-
-Luôn chạy trong **một thư mục riêng** (git worktree), để các bind mount (`./backups`, `./infrastructure/airflow/logs`, `./infrastructure/trino/.auth`, `./data`) cũng tách khỏi stack chính. Hướng dẫn đầy đủ: `stack-thu.md`.
-
-```powershell
-docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.test.yml down -v   # xoá sạch stack thử
-```
-
-Máy 12 GB (WSL 8 GB) không đủ RAM chạy song song 2 stack: dừng stack chính trước bằng `docker compose stop` (dữ liệu vẫn giữ). Rollback: xoá file này; stack chính không phụ thuộc nó.
-
----
-
-## 3. `.env.example`
+## 2. `.env.example`
 
 Copy thành `.env` rồi điền giá trị thật. `.env` không được commit. Mọi giá trị `change-me` phải đổi.
 
 | Biến | Ý nghĩa | Ràng buộc |
 |---|---|---|
-| `COMPOSE_PROJECT_NAME` | Tiền tố tên volume, network | Stack thử phải là `lakehouse_test` |
+| `COMPOSE_PROJECT_NAME` | Tiền tố tên volume, network | Giữ `lakehouse` |
 | `ORACLE_PASSWORD` | Mật khẩu SYS/SYSTEM của Oracle | Đổi trên volume đã có: phải `ALTER USER` |
 | `ORACLE_APP_USER`, `ORACLE_APP_USER_PASSWORD` | User sở hữu schema nguồn; Spark và Trino đọc bằng user này | |
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | Tài khoản quản trị MinIO (console, `minio-init`) | |
@@ -241,14 +221,13 @@ AIRFLOW_ALERT_SMTP_FROM=your-address@gmail.com
 
 ---
 
-## 4. `.gitignore`
+## 3. `.gitignore`
 
 | Mẫu | Vì sao không commit |
 |---|---|
 | `.env`, `infrastructure/trino/.auth/` | Chứa mật khẩu, khoá, chứng chỉ thật |
 | `infrastructure/airflow/logs/*` (trừ `.gitkeep`) | Log runtime của Airflow, không phải code |
 | `data/*` | CSV nguồn của từng máy |
-| `infrastructure/testdata/sinh-ra/` | Dữ liệu **giả** do `sinh_du_lieu_thu.py` sinh, chỉ cho stack thử |
 | `backups/` | Bản sao lưu Postgres: có dữ liệu và hash mật khẩu |
 | `__pycache__/`, `*.pyc`, `.DS_Store`, `Thumbs.db`, `.vscode/`, `.idea/`, `.claude` | File sinh tự động của Python, hệ điều hành, editor |
 | `tests/dataops_task2/sql/`, `src/monitoring/`, `dashboard.md` | Của DataOps (xem `ban-giao/don-repo-2026-12-09.md`) |
@@ -256,7 +235,7 @@ AIRFLOW_ALERT_SMTP_FROM=your-address@gmail.com
 
 ---
 
-## 5. Dockerfile
+## 4. Dockerfile
 
 ### `infrastructure/airflow/Dockerfile`
 
@@ -280,7 +259,7 @@ AIRFLOW_ALERT_SMTP_FROM=your-address@gmail.com
 
 ---
 
-## 6. `spark-defaults.conf`
+## 5. `spark-defaults.conf`
 
 Spark nạp file này qua `SPARK_CONF_DIR`; code không đặt cấu hình Spark.
 
@@ -299,7 +278,7 @@ spark.jars.ivy=/opt/airflow/.ivy2
 
 ---
 
-## 7. Trino
+## 6. Trino
 
 ### `etc/config.properties`
 
@@ -332,7 +311,7 @@ Tạo file xác thực trong `infrastructure/trino/.auth/` (không commit). Các
 
 ---
 
-## 8. Script `.sh`
+## 7. Script `.sh`
 
 ### `infrastructure/backup/pg_backup.sh` (container `pg-backup`)
 
@@ -387,7 +366,7 @@ Chạy một lần khi volume Postgres còn trống. Tạo user và database (n�
 
 ---
 
-## 9. Python cấu hình
+## 8. Python cấu hình
 
 ### `infrastructure/superset/superset_config.py`
 

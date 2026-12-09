@@ -52,13 +52,7 @@ docker compose ps -a
 
 Lần đầu cần tải image và build. Khi xong, các service chạy lâu đều `healthy`. `airflow-init`, `superset-init`, `minio-init` và `airflow-log-cleanup` kết thúc với `Exited (0)`.
 
-Kiểm tra toàn bộ hạ tầng bằng một lệnh. Script chỉ đọc, không sửa gì:
-
-```powershell
-python infrastructure/scripts/platform_check.py
-```
-
-Chưa chạy pipeline thì mục 3, 5, 8 (bảng Gold) và mục 13 (dữ liệu Oracle nguồn) báo FAIL. Đó là kết quả đúng, xem bước 7 của [hướng dẫn dựng](docs/dung-may-moi.md).
+Sau đó mở thử từng giao diện ở mục 4: trang nào cũng phải mở được.
 
 Dừng và giữ dữ liệu: `docker compose stop`. Lệnh `docker compose down -v` **xoá cả volume**, tức mất dữ liệu.
 
@@ -80,7 +74,6 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
 .
 ├── .env.example                # Mẫu cấu hình: copy thành .env rồi điền giá trị thật
 ├── docker-compose.yml          # Toàn bộ service hạ tầng (healthcheck, mem_limit, cổng 127.0.0.1)
-├── docker-compose.test.yml     # Stack thử cô lập, dùng với infrastructure/scripts/stack_thu.ps1
 ├── docs/
 │   ├── dung-may-moi.md         # Dựng từ đầu trên Windows, từng bước
 │   ├── platform/giai-thich-cau-hinh.md  # Vì sao từng dòng cấu hình có giá trị đó, cách rollback
@@ -94,8 +87,7 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
     ├── minio/                  # init-minio.sh: bucket lakehouse, versioning, user ứng dụng
     ├── backup/                 # pg_backup.sh: sao lưu Postgres hằng ngày, giữ 14 ngày
     ├── airflow-log-cleanup/    # Dọn log Airflow cũ
-    ├── scripts/                # platform_check.py, quet_log.py (quét log), stack_thu.ps1, đối soát dữ liệu thử
-    └── testdata/               # Sinh dữ liệu giả cho stack thử
+    └── scripts/                # dang_ky_trino_superset.py: nối Superset với Trino (bước 8)
 ```
 
 File cấu hình hạ tầng không có comment. Lý do và cách rollback của từng dòng nằm trong [giải thích cấu hình](docs/platform/giai-thich-cau-hinh.md).

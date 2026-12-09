@@ -6,8 +6,6 @@ infrastructure/airflow/logs/*
 
 data/*
 
-infrastructure/testdata/sinh-ra/
-
 backups/
 
 __pycache__/
