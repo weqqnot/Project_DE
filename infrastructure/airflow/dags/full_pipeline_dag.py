@@ -7,7 +7,7 @@ Luồng điều phối tuần tự (từ trên xuống dưới):
         >> `pipeline_completed`
 
 Nguyên tắc thiết kế & vận hành:
-    1. Tách biệt lịch chạy: Chỉ Master DAG có `schedule="@daily"`. 3 DAG con (`bronze`, `silver`, `gold`)
+    1. Tách biệt lịch chạy: Chỉ Master DAG có `schedule="0 3 * * *"` (10h sáng giờ VN). 3 DAG con (`bronze`, `silver`, `gold`)
        để `schedule=None` để không tự chạy song song hoặc tạo vòng lặp điều phối.
     2. Chờ hoàn tất đồng bộ: Mỗi `TriggerDagRunOperator` bật `wait_for_completion=True`,
        `allowed_states=["success"]`, `failed_states=["failed"]` -> tầng sau chỉ chạy khi tầng trước thành công.
@@ -45,7 +45,7 @@ TRIGGER_COMMON_ARGS = {
 
 with DAG(
     dag_id="full_pipeline_DAG",
-    schedule="@daily",
+    schedule="0 3 * * *",  # 03:00 UTC = 10:00 sáng hằng ngày theo giờ Việt Nam (UTC+7)
     tags=["master", "orchestrator", "medallion"],
     doc_md=__doc__,
     **DAG_ARGS,
