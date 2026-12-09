@@ -83,6 +83,7 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
 ├── docker-compose.test.yml     # Stack thử cô lập, dùng với infrastructure/scripts/stack_thu.ps1
 ├── docs/
 │   ├── dung-may-moi.md         # Dựng từ đầu trên Windows, từng bước
+│   ├── platform/giai-thich-cau-hinh.md  # Vì sao từng dòng cấu hình có giá trị đó, cách rollback
 │   └── xac-thuc-trino.md       # Tài khoản, HTTPS, phân quyền Trino
 └── infrastructure/
     ├── airflow/                # Dockerfile (jar Spark có kiểm SHA-256), dags/, plugins/, config/
@@ -96,5 +97,7 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
     ├── scripts/                # platform_check.py, quet_log.py (quét log), stack_thu.ps1, đối soát dữ liệu thử
     └── testdata/               # Sinh dữ liệu giả cho stack thử
 ```
+
+File cấu hình hạ tầng không có comment. Lý do và cách rollback của từng dòng nằm trong [giải thích cấu hình](docs/platform/giai-thich-cau-hinh.md).
 
 `docker-compose.yml` còn mount `src/`, `tests/jobs`, `tests/silver`, `tests/gold` và `data/` vào Airflow để chạy pipeline. Trên nhánh này các thư mục đó không có, Docker tạo thư mục rỗng. Hạ tầng vẫn lên đủ, chỉ có pipeline là chưa chạy được.
