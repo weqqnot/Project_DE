@@ -48,6 +48,7 @@ Tài liệu được xếp theo việc người đọc cần làm. Người mớ
 |---|---|---|
 | [Báo cáo nghiệm thu 12/2026](platform/nghiem-thu/bao-cao-nghiem-thu-2026-12.md) | ĐẠT / KHÔNG ĐẠT kèm bằng chứng | Platform |
 | [Hiện trạng và baseline](platform/nghiem-thu/01-hien-trang-va-baseline.md) | Số đo trước nghiệm thu | Platform |
+| [Kiểm thử Oracle 09/12](platform/nghiem-thu/kiem-thu-oracle-2026-12-09.md) | Oracle chỉ là nguồn: chạy ổn trên image gốc, lakehouse chỉ đọc | Platform |
 | [Cảnh báo được chấp nhận](platform/nghiem-thu/canh-bao-duoc-chap-nhan.md) | Các dòng log đã giải thích, không tính là lỗi | Platform |
 | [Diễn tập khôi phục](platform/bien-ban-dien-tap-khoi-phuc.md) | Biên bản khôi phục catalog Iceberg từ bản sao lưu | Platform |
 | [Câu hỏi vấn đáp](platform/cau-hoi-van-dap.md) | Ôn trước buổi vấn đáp | Platform |
