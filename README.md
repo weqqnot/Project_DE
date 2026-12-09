@@ -2,9 +2,12 @@
 
 Airflow điều phối, Spark xử lý, Iceberg quản lý bảng, MinIO giữ tệp và Trino chạy SQL. Superset SQL Lab là nơi người dùng gửi và lưu câu truy vấn.
 
-Nếu dựng từ đầu, mở [hướng dẫn dựng và nghiệm thu trên Windows](docs/dung-may-moi.md). Mỗi bước có kết quả để đối chiếu.
+## Bắt đầu từ đâu
 
-Muốn biết mỗi service để làm gì và đáp ứng hạng mục nào của đề bài, đọc [bản đồ hạ tầng](docs/platform/ban-do-ha-tang.md).
+1. [Bản đồ hạ tầng](docs/platform/ban-do-ha-tang.md): mỗi service để làm gì, đáp ứng hạng mục nào của đề bài.
+2. [Dựng máy mới trên Windows](docs/dung-may-moi.md): dựng stack từ đầu, mỗi bước có kết quả để đối chiếu.
+3. [Mục lục tài liệu](docs/README.md): mọi tài liệu khác, xếp theo việc cần làm.
+4. [Biên bản bàn giao cho trưởng nhóm](docs/platform/ban-giao/truong-nhom-2026-12-09.md): nghiệm thu nhanh bằng 5 lệnh và các việc còn mở.
 
 ```mermaid
 flowchart LR
@@ -84,16 +87,29 @@ project-de/
 ├── .env.example              # Mẫu cấu hình, copy thành .env rồi điền giá trị thật
 ├── docker-compose.yml        # Toàn bộ service hạ tầng
 ├── data/<bảng>/YYYY-MM-DD.csv  # Nguồn CSV (customers, products, stores, sales)
-├── docs/                     # Tài liệu vận hành; design/ chứa file thiết kế cột (xlsx)
+├── docs/                     # Tài liệu, mục lục ở docs/README.md
+│   ├── platform/             # Tài liệu của Data Platform: bản đồ, vận hành, runbook, nghiệm thu, bàn giao
+│   ├── design/               # Thiết kế cột (xlsx, csv) và notebook thiết kế bảng Oracle
+│   └── architecture/ review/ # Kiến trúc kỹ thuật; đánh giá hạ tầng 12/2026
 ├── infrastructure/           # Dockerfile và cấu hình từng service
 │   ├── airflow/
-│   │   ├── dags/             # 1 DAG / bảng: customers, stores, products -> sales (*_pipeline.py); alert_smoke_test
+│   │   ├── dags/             # Đang có 2 bộ DAG, chờ DataOps chốt một bộ:
+│   │   │                     #   (a) 1 DAG / bảng: customers, stores, products -> sales (*_pipeline.py)
+│   │   │                     #   (b) DAG tổng full_pipeline_dag gọi bronze_dag -> silver_dag -> gold_dag
+│   │   │                     #   alert_smoke_test: thử email cảnh báo
 │   │   ├── plugins/          # dag_common.py (tham số chạy, email cảnh báo), ingest_operator.py
 │   │   └── config/           # render_db_conn.py
+│   ├── oracle/               # Dockerfile Oracle dẫn xuất + startdb/ (cấu hình lúc khởi động)
 │   ├── postgres/init/        # Tạo DB cho Airflow, Superset, Iceberg catalog
+│   ├── minio/                # init-minio.sh: bucket lakehouse, versioning, user ứng dụng
 │   ├── spark/                # Dockerfile (Python 3.12) + conf/spark-defaults.conf (Iceberg, S3, JDBC)
 │   ├── superset/             # Dockerfile (driver Trino) + superset_config.py
-│   └── trino/etc/catalog/    # iceberg.properties, oracle.properties
+│   ├── trino/                # etc/ (catalog, xác thực, rules.json phân quyền) + init-auth.sh
+│   ├── backup/               # pg_backup.sh: sao lưu Postgres hằng ngày, giữ 14 ngày
+│   ├── airflow-log-cleanup/  # Dọn log Airflow cũ
+│   ├── scripts/              # Kiểm tra của Platform: platform_check.py, quet_log.py, stack_thu.ps1, đối soát
+│   └── testdata/             # Sinh dữ liệu giả cho stack thử
+├── monitoring/               # DataOps: thu Docker metrics, dựng Ops Dashboard trên Superset
 ├── src/                      # Code Spark (mount vào /opt/airflow/src)
 │   ├── config/               # Khai báo bảng: bronze_tables, silver_tables, gold_tables, dq_rules (.yaml)
 │   ├── sql/ddl/<tầng>/       # Cột và kiểu của từng bảng Iceberg: bronze, silver, gold, quarantine, audit
@@ -102,19 +118,20 @@ project-de/
 │   ├── transform/            # silver_runner.py + tables/<bảng>.py: Bronze -> Silver
 │   └── serving/              # gold_runner.py  + tables/<bảng>.py: Silver -> Gold
 └── tests/
-    ├── bronze/ silver/ gold/ common/   # pytest, chạy local không cần Docker: python -m pytest
-    ├── dags/ jobs/                     # DAG test_bronze_connectivity: kiểm tra Spark <-> Iceberg / Oracle trong container
-    └── testkit.py                      # SparkSession + Iceberg in-memory cho pytest
+    ├── silver/               # pytest, chạy local không cần Docker: python -m pytest
+    ├── dags/ jobs/           # DAG test_bronze_connectivity: kiểm tra Spark <-> Iceberg / Oracle trong container
+    └── testkit.py            # SparkSession + Iceberg in-memory cho pytest
 ```
+
+Test của `bronze/`, `gold/`, `common/` bị mất khi merge nhánh `testpipeline`, DE đang khôi phục ([bàn giao DE](docs/platform/ban-giao/de-2026-12-08.md) mục 2).
 
 Thêm bảng mới không cần sửa runner: khai báo trong `src/config/<tầng>_tables.yaml`, viết `tables/<bảng>.py`, thêm DDL `src/sql/ddl/<tầng>/<bảng>.sql`. Hướng dẫn chi tiết ở đầu mỗi file yaml.
 
 ## 6. Tài liệu chi tiết
 
-- [Dựng và nghiệm thu Project DE trên Windows](docs/dung-may-moi.md) — kiểm tra kết nối, nạp hai nguồn, chạy lại và đối chiếu kết quả.
-- [Xác thực Trino bằng tên người dùng và mật khẩu](docs/xac-thuc-trino.md) — tạo tài khoản, bật HTTPS, kiểm tra CLI và nối Superset.
-- [docs/docker-compose-guide.md](docs/docker-compose-guide.md) — ý nghĩa các trường cấu hình (`environment`, `depends_on`, `healthcheck`...) và vai trò từng service trong `docker-compose.yml`.
-- [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) — hướng dẫn chạy từng bước, bảng truy cập đầy đủ, cách dừng/xoá, lỗi thường gặp.
-- [docs/lenh-van-hanh-giam-sat.md](docs/lenh-van-hanh-giam-sat.md) — lệnh theo dõi RAM/CPU, thời gian chạy job, tìm task lỗi, xoá dữ liệu để nạp lại.
-- [docs/tong-hop-loi-va-cach-fix.md](docs/tong-hop-loi-va-cach-fix.md) — các lỗi đã gặp, nguyên nhân và cách xử lý.
-- [docs/luong-superset-chi-tiet.md](docs/luong-superset-chi-tiet.md) — dùng Superset SQL Lab truy vấn Lakehouse qua Trino, phân quyền, cảnh báo.
+Mọi tài liệu được xếp theo việc cần làm trong [mục lục tài liệu](docs/README.md). Hay dùng nhất:
+
+- [Dựng máy mới trên Windows](docs/dung-may-moi.md): kiểm tra kết nối, nạp hai nguồn, chạy lại và đối chiếu kết quả.
+- [Xác thực Trino](docs/xac-thuc-trino.md): tạo tài khoản, bật HTTPS, kiểm tra CLI và nối Superset.
+- [Vận hành Data Platform](docs/platform/van-hanh-platform.md) và [runbook sự cố](docs/platform/runbook-ha-tang.md): việc hằng ngày, sao lưu, khôi phục, xử lý lỗi.
+- [Tổng hợp lỗi và cách sửa](docs/tong-hop-loi-va-cach-fix.md): lỗi đã gặp, nguyên nhân, cách sửa.
