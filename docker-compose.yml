@@ -132,13 +132,12 @@ x-superset-common: &superset-common
     - bi_net
 
 services:
-  # Oracle Database XE
+  # Oracle Database XE - chi lam NGUON du lieu (Spark JDBC va Trino doc, khong ai ghi vao)
   oracle-db:
-    # Image dan xuat tu gvenzl/oracle-xe:21-slim: chi tra lai quyen setuid root chuan cho oradism
-    # (xem infrastructure/oracle/Dockerfile). Rollback: `image: gvenzl/oracle-xe:21-slim`, bo build/pull_policy.
-    build: ./infrastructure/oracle
-    image: lakehouse-oracle-xe:21-slim
-    pull_policy: build
+    # Image goc, khong tu build. Ly do chon: docs/platform/bo-image-da-chot.md muc 3.1 (nhanh ngntrongnam).
+    # Pin ban 21.3.0 (ban XE cuoi cung) de moi lan pull ra cung mot image.
+    # Rollback ve image tu build cu: git revert commit "Oracle dung image goc".
+    image: gvenzl/oracle-xe:21.3.0-slim
     container_name: oracle-db
     mem_limit: 2560m
     logging: *default-logging
@@ -146,12 +145,6 @@ services:
     # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
     # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Oracle bi kill giua luc shutdown immediate, lan sau phai crash recovery. Rollback: xoa dong stop_grace_period.
     stop_grace_period: 60s
-    # Cho phep oradism (setuid root, xem Dockerfile) nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo,
-    # ghi redo). Thieu quyen nay alert log co "ORA-00800 ... [Set Priority Failed]" moi lan khoi dong
-    # (da thu 08/12: chi SYS_NICE hoac them ulimit rtprio deu chua du, phai kem oradism thuoc root).
-    # Chi anh huong tien trinh trong container nay. Rollback: xoa cap_add.
-    cap_add:
-      - SYS_NICE
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD}
       APP_USER: ${ORACLE_APP_USER}
@@ -160,8 +153,6 @@ services:
       - "127.0.0.1:1521:1521"
     volumes:
       - oracle_data:/opt/oracle/oradata
-      # Script chay moi lan khoi dong (tat 2 nguon loi noi bo cua Oracle XE trong container). Rollback: xem file.
-      - ./infrastructure/oracle/startdb:/container-entrypoint-startdb.d:ro
     healthcheck:
       test: [ "CMD", "healthcheck.sh" ]
       interval: 15s

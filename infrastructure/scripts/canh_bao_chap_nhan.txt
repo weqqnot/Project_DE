@@ -51,7 +51,12 @@ ORA-08 | oracle-alert | ^ORA-27167: Attempt to determine if Oracle binary image 
 ORA-09 | oracle-alert | ^ORA-2730[0-3]: (OS system dependent operation:parse_df failed|OS failure message: No such file or directory|failure occurred at: parse failed|additional information: Filesystem) | chap-nhan | sau:^ORA-27167:
 ORA-10 | oracle-alert | ^Image consistency checking encountered an error, checking disabled$ | chap-nhan
 
-# --- Oracle: alert log, CHI lan khoi dong dau cua volume moi (truoc khi startdb dat _disable_image_check) ---
+# --- Oracle: alert log, moi lan khoi dong: VKTM/LGWR khong nang duoc do uu tien tien trinh (image goc, oradism khong setuid root) ---
+ORA-20 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_(vktm|lgwr)_\d+\.trc  \(incident=\d+\) \(PDBNAME=CDB\$ROOT\):$ | chap-nhan | ke-tiep:^ORA-00800: soft external error, arguments: \[Set Priority Failed\]
+ORA-21 | oracle-alert | ^ORA-00800: soft external error, arguments: \[Set Priority Failed\], \[(VKTM|LGWR)\] | chap-nhan
+ORA-22 | oracle-alert | ^Error attempting to elevate (VKTM|LGWR)'s priority: no further priority changes will be attempted for this process$ | chap-nhan
+
+# --- Oracle: alert log, tren volume CHUA dat _disable_image_check (volume moi tao tu 09/12/2026 tro di: moi lan khoi dong) ---
 ORA-11 | oracle-alert | ^Errors in file /opt/oracle/diag/rdbms/xe/XE/trace/XE_ora_\d+\.trc(  \(incident=\d+\))?:$ | chap-nhan | ke-tiep:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]
 ORA-12 | oracle-alert | ^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\], \[\], \[\] | chap-nhan
 ORA-13 | oracle-alert | ^ORA-27302: failure occurred at: skgpiidcompa$ | chap-nhan | sau:^ORA-00600: internal error code, arguments: \[OSDEP_INTERNAL\]

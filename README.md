@@ -89,7 +89,6 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
     ├── spark/                  # Dockerfile (Python 3.12) + conf/spark-defaults.conf (Iceberg, S3, JDBC)
     ├── trino/                  # etc/ (catalog, xác thực mật khẩu, rules.json phân quyền) + init-auth.sh
     ├── superset/               # Dockerfile (driver Trino) + superset_config.py
-    ├── oracle/                 # Dockerfile Oracle dẫn xuất + startdb/ (cấu hình lúc khởi động)
     ├── postgres/init/          # Tạo DB cho Airflow, Superset, Iceberg catalog
     ├── minio/                  # init-minio.sh: bucket lakehouse, versioning, user ứng dụng
     ├── backup/                 # pg_backup.sh: sao lưu Postgres hằng ngày, giữ 14 ngày
