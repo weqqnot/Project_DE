@@ -8,8 +8,6 @@ volumes:
   oracle_data:
   minio_data:
   postgres_data:
-  superset_home:
-  airflow_ivy:
 
 x-logging: &default-logging
   driver: json-file
@@ -66,14 +64,10 @@ x-airflow-common: &airflow-common
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
     AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
   volumes:
-    - airflow_ivy:/opt/airflow/.ivy2
     - ./infrastructure/airflow/dags:/opt/airflow/dags
     - ./infrastructure/airflow/logs:/opt/airflow/logs
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
-    - ./tests/jobs:/opt/airflow/jobs
-    - ./tests/gold:/opt/airflow/gold
-    - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
     - ./infrastructure/spark/conf:/opt/spark/conf
     - ./data:/opt/airflow/data:ro
@@ -91,7 +85,6 @@ x-superset-common: &superset-common
     REDIS_PASSWORD: ${REDIS_PASSWORD:?Thieu REDIS_PASSWORD trong .env}
   volumes:
     - ./infrastructure/superset:/app/pythonpath
-    - superset_home:/app/superset_home
   networks:
     - bi_net
 
@@ -130,7 +123,6 @@ services:
       GOMEMLIMIT: 512MiB
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_DEFAULT_BUCKETS: lakehouse
       MINIO_BROWSER: "on"
     ports:
       - "127.0.0.1:9000:9000"
@@ -178,8 +170,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
-      ICEBERG_CATALOG_DB: iceberg_catalog_lakehouse
-      ICEBERG_CATALOG_DB_USER: iceberg
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
@@ -455,7 +445,6 @@ services:
       TRINO_SUPERSET_PASSWORD: ${TRINO_SUPERSET_PASSWORD:?Thieu TRINO_SUPERSET_PASSWORD trong .env}
     volumes:
       - ./infrastructure/superset:/app/pythonpath
-      - superset_home:/app/superset_home
       - ./infrastructure/trino/.auth/public:/trino-ca:ro
     entrypoint: /bin/bash
     command:

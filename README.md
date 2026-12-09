@@ -103,4 +103,4 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
 
 File cấu hình hạ tầng không có comment. Lý do và cách rollback của từng dòng nằm trong [giải thích cấu hình](docs/platform/giai-thich-cau-hinh.md).
 
-`docker-compose.yml` còn mount `src/`, `tests/jobs`, `tests/silver`, `tests/gold` và `data/` vào Airflow để chạy pipeline. Trên nhánh này các thư mục đó không có, Docker tạo thư mục rỗng. Hạ tầng vẫn lên đủ, chỉ có pipeline là chưa chạy được.
+`docker-compose.yml` còn mount `src/` và `data/` vào Airflow để chạy pipeline. Trên nhánh này các thư mục đó không có, Docker tạo thư mục rỗng. Hạ tầng vẫn lên đủ, chỉ có pipeline là chưa chạy được.
