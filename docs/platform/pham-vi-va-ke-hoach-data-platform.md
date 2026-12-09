@@ -29,7 +29,7 @@
 | 3 | Data Zones | Có Bronze, Silver, Gold | DE | ✅ Có `bronze`, `silver`, `gold`, `quarantine`, `audit` | — |
 | 4 | Table Format | Tạo được bảng Iceberg | DE | ✅ 16/16 bảng khớp DDL; REST catalog `iceberg_catalog_lakehouse` | — |
 | 5 | ETL | Spark chạy thành công pipeline | DE | ✅ 4 pipeline `success` (06/12, 05:02–05:25) | — |
-| 6 | Query | Trino truy vấn được bảng Iceberg | **DP** | ✅ HTTPS + mật khẩu + `rules.json`. Superset đọc được, bị chặn ghi và chặn Oracle. `daily_report` chạy qua `trino-proxy` | — |
+| 6 | Query | Trino truy vấn được bảng Iceberg | **DP** | ✅ HTTPS + mật khẩu + `rules.json`. Superset đọc được, bị chặn ghi và chặn Oracle. DAG/script đọc qua `trino_default` (HTTPS); `trino-proxy` đã gỡ 07/12 | — |
 | 7 | Data Quality | Kiểm tra null, duplicate, completeness | DE/DO | ✅ 21/21 DQ PASS; 0 khoá mồ côi ở `fact_sales`; SCD2 mỗi khoá 1 dòng hiện hành | — |
 | 8 | Incremental | Chạy lại không nhân đôi dữ liệu | DE | ✅ Chạy lại `customers_pipeline`: Bronze được skip, số dòng không đổi | — |
 | 9 | Operations | Có log, hướng dẫn xử lý lỗi | DO + **DP** | ⚠️ Có runbook chung (DE/DO) và `docs/platform/van-hanh-platform.md`; sao lưu mọi DB mỗi 24h; log Docker xoay vòng | Runbook theo 4 nhóm lỗi ở trang 12 (G3-3); diễn tập khôi phục (G1-3); dọn log Airflow (G3-1) |
@@ -103,7 +103,7 @@ Ngày 06/12, nhánh `ngntrongnam` được đưa về `cc20eda` (bản merge cod
 
 | Vùng | File / thành phần | Platform được làm gì |
 |---|---|---|
-| **Platform** | `docker-compose.yml`, `.env.example`, `.gitignore`, `infrastructure/{spark,trino,trino-proxy,minio,backup,postgres}/**`, `infrastructure/airflow/Dockerfile`, `infrastructure/airflow/config/render_db_conn.py`, `infrastructure/superset/{Dockerfile,superset_config.py}`, `docs/platform/**`, `docs/review/**`, `docs/xac-thuc-trino.md` | Sửa |
+| **Platform** | `docker-compose.yml`, `.env.example`, `.gitignore`, `infrastructure/{spark,trino,minio,backup,postgres}/**`, `infrastructure/airflow/Dockerfile`, `infrastructure/airflow/config/render_db_conn.py`, `infrastructure/superset/{Dockerfile,superset_config.py}`, `docs/platform/**`, `docs/review/**`, `docs/xac-thuc-trino.md` | Sửa |
 | **DE** | `src/**`, `src/config/*.yaml`, `src/sql/ddl/**`, DAG `*_pipeline.py`, `infrastructure/airflow/plugins/**`, `tests/{common,bronze,silver,gold,jobs}`, `docs/architecture/**`, `docs/design/**`, `docs/tong-hop-loi-va-cach-fix.md` | Chỉ đọc. Hạ tầng phải khớp |
 | **DO** | `daily_report_dag.py`, `tests/dataops_*`, `src/common/alerting.py`, `infrastructure/superset/{ops_dashboard,setup_alerts_reports}.py`, `docs/*.xlsx`, `docs/healthcheck_all.py` | Chỉ đọc. Hạ tầng phải khớp |
 | **Tài liệu chung** | `README.md`, `docs/lenh-van-hanh-giam-sat.md`, `docs/dung-may-moi.md`, `docs/huong-dan-chay-ha-tang.md`, `docs/docker-compose-guide.md`, `docs/luong-superset-chi-tiet.md` | Không sửa. Phần vận hành của Platform nằm ở `docs/platform/van-hanh-platform.md` |
@@ -121,8 +121,7 @@ Ngày 06/12, nhánh `ngntrongnam` được đưa về `cc20eda` (bản merge cod
 3. **Trino:**
    - Có hai catalog: `iceberg` và `oracle`.
    - Superset kết nối HTTPS 8443 bằng `superset_service`.
-   - `daily_report` gọi `TRINO_HTTP_URL=http://trino-proxy:8080`.
-   - Connection `trino_default` (HTTPS, `airflow_service`) đã sẵn sàng để DO chuyển sang.
+   - DAG/script đọc Trino qua Connection `trino_default` (HTTPS, `airflow_service`). `trino-proxy` đã gỡ ngày 07/12.
 4. **Biến môi trường Airflow:** `ORACLE_APP_USER*`, `AIRFLOW_ALERT_EMAIL_TO`, SMTP Mailpit, `TRINO_CA_CERT`, `AIRFLOW_CONN_TRINO_DEFAULT`.
 5. **Superset:** Celery dùng Valkey có mật khẩu (`REDIS_PASSWORD`). Các script Alerts & Reports của DO chạy không cần sửa.
 
@@ -206,7 +205,7 @@ HA/scale trên Kubernetes, SSO, KMS, mã hoá at-rest cho MinIO, giám sát bằ
 
 | Việc | Chủ | Vì sao | Platform đã cung cấp |
 |---|---|---|---|
-| `daily_report_dag.py` gọi Trino qua HTTP không mật khẩu. **Đã chạy được** nhờ `trino-proxy`, không phải sửa DAG. Khi DO chuyển sang HTTPS thì Platform gỡ proxy | DO | Bỏ được một service trung gian | Connection `trino_default` (HTTPS 8443, `airflow_service`), CA tại `TRINO_CA_CERT`, thư viện `trino` trong image |
+| **07/12: Platform đã gỡ `trino-proxy`.** `daily_report_dag.py` (đang tắt) vẫn gọi Trino bằng HTTP không mật khẩu nên **sẽ lỗi nếu bật lên**. DO có thể bỏ DAG này (đang viết DAG khác), hoặc DAG mới nào cần đọc Trino thì dùng lối HTTPS. Nhờ DO sửa các comment còn nhắc proxy trong `sales_pipeline.py`, `full_pipeline_dag.py`, `docs/luong-superset-chi-tiet.md` | DO | Bớt một đường HTTP không mật khẩu | Connection `trino_default` (HTTPS 8443, `airflow_service`), CA tại `TRINO_CA_CERT`, thư viện `trino` trong image. Mẫu code: `TRINO_TRONG_CONTAINER` trong `infrastructure/scripts/platform_check.py`; hướng dẫn: `van-hanh-platform.md` mục 4 |
 | 3 DAG `dataops_task1` (`bronze_ingestion_test`, …) gọi `--config` và script DE đã xoá. Cả 9 DAG đang tạm dừng | DO (+ trưởng nhóm) | Không chạy theo lịch | Hạ tầng sẵn sàng; bật lại DAG là quyết định của nhóm |
 | Bảo trì bảng Iceberg (`expire_snapshots`, `rewrite_data_files`, `rewrite_manifests`) và TBLPROPERTIES dọn metadata | DE | Snapshot và file nhỏ tăng mãi, MinIO đầy dần | Pool `spark`, runtime Spark. Mẫu job + test: commit `236ca55` |
 | Nối cảnh báo Telegram/Slack (`common/alerting.py`) vào `DAG_ARGS` | DO | Hiện chỉ có email | SMTP Mailpit |

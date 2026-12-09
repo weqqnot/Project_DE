@@ -15,11 +15,19 @@ BUCKETS=$(echo "${MINIO_APP_BUCKETS:-lakehouse}" | tr ',' ' ')
 # Entrypoint Bitnami bat MinIO tam de tao bucket, tat, roi moi khoi dong that: healthcheck co the "healthy"
 # trong pha tam -> moi lenh deu thu lai toi da 20 lan x 3 giay thay vi that bai ngay.
 retry() {
+  # Loi cua cac lan thu chua cuoi (vd "connection refused" khi MinIO dang o pha tam) la du kien
+  # -> giu vao file, chi in ra khi het 20 lan. Lan thanh cong van in stderr cua no (canh bao that).
+  # Khong in "$*": lenh `alias set` chua mat khau root; chi in ten lenh ($1, va lenh con mc $4 $5).
   n=1
-  until "$@"; do
-    [ "$n" -ge 20 ] && { echo "That bai sau $n lan: $*" >&2; return 1; }
+  until "$@" 2>/tmp/retry.err; do
+    if [ "$n" -ge 20 ]; then
+      echo "That bai sau $n lan: $1 $4 $5" >&2
+      cat /tmp/retry.err >&2
+      return 1
+    fi
     n=$((n + 1)); sleep 3
   done
+  cat /tmp/retry.err >&2
 }
 
 retry $MC alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null

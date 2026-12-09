@@ -50,8 +50,8 @@ x-airflow-common: &airflow-common
     AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     # Bat buoc co Fernet key: khong co thi Airflow luu mat khau Connection/Variable dang ro trong Postgres.
-    # Sinh key: docs/dung-may-moi.md muc 8.2. Doi key: AIRFLOW__CORE__FERNET_KEY=moi,cu roi airflow rotate-fernet-key
-    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/dung-may-moi.md muc 8.2)}
+    # Sinh key: docs/dung-may-moi.md buoc 4. Doi key: AIRFLOW__CORE__FERNET_KEY=moi,cu roi airflow rotate-fernet-key
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/dung-may-moi.md buoc 4)}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
@@ -59,6 +59,13 @@ x-airflow-common: &airflow-common
     AIRFLOW_ALERT_EMAIL_TO: ${AIRFLOW_ALERT_EMAIL_TO:-alerts@example.com}
     AIRFLOW__EMAIL__EMAIL_BACKEND: "airflow.utils.email.send_email_smtp"
     AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
+    # Connection smtp_default cho truong hop mac dinh (Mailpit). Airflow 2.9 khi khong tim thay connection se doc
+    # [smtp] smtp_user/smtp_password va in "section/key [smtp/smtp_user] not found" + RemovedInAirflow3Warning
+    # "Fetching SMTP credentials from configuration variables will be deprecated" (Airflow 3 bo han cach nay).
+    # Login/password nay KHONG phai bi mat: Mailpit chay smtp-auth-accept-any (nhan moi tai khoan, ke ca khong co).
+    # Gui qua SMTP that (Gmail...): dat AIRFLOW_ALERT_SMTP_CONN_ID sang connection rieng nhu .env.example; dong nay
+    # khi do khong duoc dung. Rollback: xoa dong nay va 2 bien MP_SMTP_AUTH_* cua mailpit.
+    AIRFLOW_CONN_SMTP_DEFAULT: "smtp://airflow:mailpit-nhan-moi-tai-khoan@mailpit:1025"
     AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
     AIRFLOW__SMTP__SMTP_PORT: "${AIRFLOW_ALERT_SMTP_PORT:-1025}"
     AIRFLOW__SMTP__SMTP_SSL: "${AIRFLOW_ALERT_SMTP_SSL:-False}"
@@ -68,26 +75,38 @@ x-airflow-common: &airflow-common
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     AIRFLOW__WEBSERVER__WORKERS: 2 # mac dinh 4 gunicorn worker -> ~1.2GB RAM, 2 la du cho dev
-    # Platform cap san cho DAG can doc Trino (vd daily_report_dag cua DataOps): HTTPS 8443 + mat khau,
-    # tai khoan airflow_service chi doc iceberg (etc/rules.json). Dung: BaseHook.get_connection("trino_default") + CA TRINO_CA_CERT
+    # Mac dinh cu 6000 giay webserver giet worker cu va tao worker moi; gunicorn ghi
+    # "[ERROR] Worker (pid:..) was sent SIGTERM!" moi lan. DAG da serialize vao DB nen webserver
+    # khong can nap lai code -> tat co che nay (0 = tat, theo config.yml cua Airflow 2.9.3).
+    # Rollback: xoa dong nay (ve mac dinh 1).
+    AIRFLOW__WEBSERVER__WORKER_REFRESH_BATCH_SIZE: "0"
+    # Chay moi task trong tien trinh Python moi thay vi fork(): Python 3.12 canh bao
+    # "DeprecationWarning: ... multi-threaded, use of fork() may lead to deadlocks" o MOI task.
+    # Doi lai: moi task khoi dong cham hon ~1-2 giay. Rollback: xoa dong nay.
+    AIRFLOW__CORE__EXECUTE_TASKS_NEW_PYTHON_INTERPRETER: "True"
+    # Loi chuan de DAG/script doc Trino: HTTPS 8443 + mat khau, tai khoan airflow_service chi doc iceberg (etc/rules.json).
+    # Dung: BaseHook.get_connection("trino_default") + CA TRINO_CA_CERT. Mau code: infrastructure/scripts/platform_check.py
     AIRFLOW_CONN_TRINO_DEFAULT: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "airflow_service", "password": "${TRINO_AIRFLOW_PASSWORD:-}"}'
     TRINO_CA_CERT: /opt/airflow/trino-ca/ca.crt
-    # DAG daily_report (DataOps) doc bien nay, goi Trino bang HTTP khong mat khau -> di qua trino-proxy
-    TRINO_HTTP_URL: http://trino-proxy:8080
     # Scheduler mo /health o cong 8974 (chi trong container) cho healthcheck
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Phan tich file DAG tuan tu (mac dinh 2 tien trinh song song). Khi dung moi, 2 DAG cung khai bao
+    # Dataset lakehouse://... duoc phan tich cung luc -> ca hai INSERT vao bang dataset -> loi
+    # "duplicate key ... idx_uri_unique" va "Failed to write serialized DAG" (Airflow 2.9.3).
+    # Repo chi co ~9 file DAG nen chay tuan tu khong cham dang ke. Rollback: xoa dong nay (ve 2).
+    AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
   volumes:
     - airflow_ivy:/opt/airflow/.ivy2
     # 1. Thư mục DAG chính
     - ./infrastructure/airflow/dags:/opt/airflow/dags
-    # 2. Thư mục DAG test: mount vào thư mục con /opt/airflow/dags/dataops_task1
-    - ./tests/dataops_task1/dags:/opt/airflow/dags/dataops_task1
+    # (Đã gỡ 08/12/2026) mount ./tests/dataops_task1/dags -> /opt/airflow/dags/dataops_task1:
+    # DataOps đã xoá các DAG test trong thư mục đó; 2 file helper còn lại không có DAG, không ai import,
+    # nên Airflow chỉ in "No viable dags retrieved from .../task1_common.py" mỗi lượt quét DAG.
+    # Rollback: thêm lại dòng mount trên.
     - ./infrastructure/airflow/logs:/opt/airflow/logs
-    - ./tests/dataops_task1/logs:/opt/airflow/logs/dataops_task1
     - ./infrastructure/airflow/plugins:/opt/airflow/plugins
     - ./infrastructure/airflow/config:/opt/airflow/config
     - ./tests/jobs:/opt/airflow/jobs
-    - ./tests/dataops_task1:/opt/airflow/dataops_task1
     - ./tests/gold:/opt/airflow/gold
     - ./tests/silver:/opt/airflow/silver
     - ./src:/opt/airflow/src
@@ -115,11 +134,24 @@ x-superset-common: &superset-common
 services:
   # Oracle Database XE
   oracle-db:
-    image: gvenzl/oracle-xe:21-slim
+    # Image dan xuat tu gvenzl/oracle-xe:21-slim: chi tra lai quyen setuid root chuan cho oradism
+    # (xem infrastructure/oracle/Dockerfile). Rollback: `image: gvenzl/oracle-xe:21-slim`, bo build/pull_policy.
+    build: ./infrastructure/oracle
+    image: lakehouse-oracle-xe:21-slim
+    pull_policy: build
     container_name: oracle-db
     mem_limit: 2560m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Oracle bi kill giua luc shutdown immediate, lan sau phai crash recovery. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 60s
+    # Cho phep oradism (setuid root, xem Dockerfile) nang do uu tien tien trinh VKTM/LGWR (dong ho noi bo,
+    # ghi redo). Thieu quyen nay alert log co "ORA-00800 ... [Set Priority Failed]" moi lan khoi dong
+    # (da thu 08/12: chi SYS_NICE hoac them ulimit rtprio deu chua du, phai kem oradism thuoc root).
+    # Chi anh huong tien trinh trong container nay. Rollback: xoa cap_add.
+    cap_add:
+      - SYS_NICE
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD}
       APP_USER: ${ORACLE_APP_USER}
@@ -128,6 +160,8 @@ services:
       - "127.0.0.1:1521:1521"
     volumes:
       - oracle_data:/opt/oracle/oradata
+      # Script chay moi lan khoi dong (tat 2 nguon loi noi bo cua Oracle XE trong container). Rollback: xem file.
+      - ./infrastructure/oracle/startdb:/container-entrypoint-startdb.d:ro
     healthcheck:
       test: [ "CMD", "healthcheck.sh" ]
       interval: 15s
@@ -196,6 +230,9 @@ services:
     mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> tranh kill giua checkpoint khi dang ghi nhieu. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -212,7 +249,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER}" ]
+      # Kiem qua TCP (-h 127.0.0.1), khong qua Unix socket: khi khoi tao lan dau, image chay 1 server TAM
+      # chi nghe socket de chay init/*.sh roi tat. Kiem qua socket se bao "healthy" o pha tam (service
+      # phu thuoc khoi dong qua som) va lan kiem trung luc server tam dang tat sinh log
+      # "FATAL: the database system is shutting down". Rollback: bo "-h 127.0.0.1".
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER}" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -227,6 +268,9 @@ services:
     mem_limit: 256m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> cho lan pg_dump dang chay xong (script co trap, khi ranh thoat ngay). Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -370,36 +414,6 @@ services:
       - lakehouse_net
       - bi_net # cua duy nhat de Superset doc du lieu (HTTPS 8443 + superset_service)
 
-  # Proxy noi bo cho client goi Trino bang HTTP khong mat khau (DAG daily_report cua DataOps, qua TRINO_HTTP_URL).
-  # Chuyen tiep /v1/statement sang HTTPS 8443 bang airflow_service (chi doc iceberg). Chi o lakehouse_net, khong publish:
-  # Superset (bi_net) khong goi duoc. Rollback: xoa service nay + bien TRINO_HTTP_URL trong x-airflow-common.
-  trino-proxy:
-    image: nginx:1.28.3-alpine
-    container_name: trino-proxy
-    user: "101:101"
-    mem_limit: 64m
-    logging: *default-logging
-    restart: unless-stopped
-    environment:
-      # Trong thi proxy dung lai voi loi ro rang, cac service khac van chay
-      TRINO_AIRFLOW_PASSWORD: ${TRINO_AIRFLOW_PASSWORD:-}
-    entrypoint: [ "/bin/sh", "/trino-proxy-entrypoint.sh" ]
-    volumes:
-      - ./infrastructure/trino-proxy/entrypoint.sh:/trino-proxy-entrypoint.sh:ro
-      - ./infrastructure/trino-proxy/nginx.conf.template:/etc/nginx/trino-proxy.conf.template:ro
-      - ./infrastructure/trino/.auth/public/ca.crt:/etc/trino-ca/ca.crt:ro
-    depends_on:
-      trino:
-        condition: service_healthy
-    healthcheck:
-      test: [ "CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz" ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    networks:
-      - lakehouse_net
-
   # Apache Airflow — init (migrate DB + tạo pool + tạo admin), webserver, scheduler
   airflow-init:
     <<: *airflow-common
@@ -442,10 +456,20 @@ services:
     mem_limit: 1536m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> gunicorn chua kip dong worker. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    command: webserver
+    # `docker compose stop` giu nguyen file pid cu trong container; lan `start` sau, gunicorn thay pid do
+    # (da bi tien trinh khac dung lai) -> "Already running on PID .." roi treo 120 giay va tu khoi dong lai.
+    # Xoa file pid truoc khi chay (chi 1 webserver trong container nay). Rollback: `command: webserver`.
+    # --single-child: chi tien trinh airflow webserver nhan SIGTERM roi tu dong gunicorn theo thu tu. Mac dinh dumb-init
+    # gui SIGTERM cho ca nhom -> worker gunicorn chet truoc master -> "[ERROR] Worker (pid:N) was sent SIGTERM!".
+    # Rollback: xoa dong entrypoint nay.
+    entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
+    command: [ "bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow webserver" ]
     ports:
       - "127.0.0.1:8083:8080"
     healthcheck:
@@ -461,6 +485,9 @@ services:
     mem_limit: 3g
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> LocalExecutor chua kip dong. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -468,6 +495,12 @@ services:
         condition: service_healthy # job Spark can catalog san sang
       spark-master:
         condition: service_healthy # spark-submit can master san sang
+    # dumb-init mac dinh (DUMB_INIT_SETSID=1) gui SIGTERM cho CA nhom tien trinh: tien trinh Manager giu hang doi
+    # cua LocalExecutor chet cung luc voi scheduler -> khi dung co "ERROR - Exception when executing Executor.end"
+    # + BrokenPipeError. --single-child: chi scheduler nhan SIGTERM, tu dong executor roi cac tien trinh con dung thu tu.
+    # Van chi nen dung khi khong co DAG dang chay (docs/platform/van-hanh-platform.md muc 5).
+    # Rollback: xoa dong entrypoint nay (quay ve entrypoint cua image).
+    entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: scheduler
     healthcheck:
       test: [ "CMD-SHELL", "curl --fail http://localhost:8974/health || exit 1" ]
@@ -520,13 +553,18 @@ services:
       - |
         set -e
         superset db upgrade
-        # create-admin tự bỏ qua nếu user đã có (in "already exist")
-        superset fab create-admin \
-          --username "$$SUPERSET_ADMIN_USER" \
-          --password "$$SUPERSET_ADMIN_PASSWORD" \
-          --firstname "Admin" \
-          --lastname "Admin" \
-          --email "admin@example.com" || true
+        # Chi tao admin khi chua co (giong airflow-init): create-admin goi lai se in
+        # "Error! User already exists" moi lan `up`. Rollback: goi create-admin kem `|| true` nhu cu.
+        if superset fab list-users 2>/dev/null | grep -qF "username:$$SUPERSET_ADMIN_USER "; then
+          echo "Admin $$SUPERSET_ADMIN_USER da ton tai, bo qua"
+        else
+          superset fab create-admin \
+            --username "$$SUPERSET_ADMIN_USER" \
+            --password "$$SUPERSET_ADMIN_PASSWORD" \
+            --firstname "Admin" \
+            --lastname "Admin" \
+            --email "admin@example.com"
+        fi
         superset init
 
   superset:
@@ -535,6 +573,9 @@ services:
     mem_limit: 1536m
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> gunicorn chua kip dong worker. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       superset-init:
         condition: service_completed_successfully
@@ -575,6 +616,9 @@ services:
     mem_limit: 1g
     logging: *default-logging
     restart: unless-stopped
+    # Thoi gian cho tat em truoc khi Docker SIGKILL. Khong dua vao mac dinh: Docker Desktop tren may nhom chi cho ~3 giay
+    # (do 08/12: docker stop mat 3,8 s roi exit 137) -> Celery warm shutdown chua xong. Rollback: xoa dong stop_grace_period.
+    stop_grace_period: 30s
     depends_on:
       superset-init:
         condition: service_completed_successfully
@@ -616,6 +660,16 @@ services:
     mem_limit: 128m
     logging: *default-logging
     restart: unless-stopped
+    environment:
+      # Chi nhan Host header localhost (cong web 8025 chi bind 127.0.0.1): chan DNS rebinding va bo
+      # canh bao "listening ... without --ui-auth-file or --allowed-hosts". Host la -> 403.
+      # SMTP 1025 (Airflow, Superset gui mail) khong bi anh huong. Rollback: xoa khoi environment nay.
+      MP_ALLOWED_HOSTS: localhost:8025
+      # Nhan lenh AUTH voi moi tai khoan (ke ca khong xac thuc, Superset van gui nhu cu) de Airflow dung connection
+      # smtp_default thay vi [smtp] da loi thoi. Muc bao mat khong doi: truoc day SMTP cung khong xac thuc,
+      # cong 1025 chi bind 127.0.0.1 va mang noi bo. ALLOW_INSECURE: cho AUTH PLAIN khi khong co TLS (mang noi bo).
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
     networks:
       - lakehouse_net # Airflow gui mail
       - bi_net        # Superset Alerts & Reports gui mail

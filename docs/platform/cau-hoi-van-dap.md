@@ -1,6 +1,8 @@
 # Bộ câu hỏi vấn đáp — phần Data Platform và kiến thức chéo
 
 > Dùng để ôn trước buổi vấn đáp (30 điểm, tính chung cho 3 người). Câu trả lời dựa trên hệ thống thật của nhóm 5. Đề bài trang 15 yêu cầu **mỗi thành viên nắm được cả 3 mảng**.
+>
+> Câu hỏi về "service này để làm gì, bỏ được không": xem bảng trong [`ban-do-ha-tang.md`](ban-do-ha-tang.md) mục 3 và 4.
 
 ## A. Kiến thức chung (trang 14)
 
@@ -25,7 +27,7 @@
 
 **4. Mô tả kiến trúc triển khai.**
 19 container chạy bằng Docker Compose, chia 2 mạng:
-- `lakehouse_net` (lớp dữ liệu): Oracle, MinIO, Postgres, iceberg-rest, Spark master/worker, Airflow, Trino, `trino-proxy`, Mailpit.
+- `lakehouse_net` (lớp dữ liệu): Oracle, MinIO, Postgres, iceberg-rest, Spark master/worker, Airflow, Trino, Mailpit.
 - `bi_net` (lớp khai thác): Superset (web, worker, beat), Valkey. Lớp này chỉ thấy Trino, Postgres và Mailpit, **không gọi thẳng được** MinIO, Oracle hay Spark.
 - Mọi cổng chỉ mở trên `127.0.0.1`.
 
@@ -46,11 +48,12 @@
 - Không publish cổng ra ngoài `127.0.0.1`. Tách mạng `bi_net`.
 - Secret chỉ nằm trong `.env`, không đưa lên git.
 
-**8. `trino-proxy` để làm gì? Có phải lỗ hổng không?**
-- DAG `daily_report` của DO gọi Trino bằng HTTP, không có mật khẩu.
-- Proxy (nginx) nhận HTTP **chỉ trong `lakehouse_net`** và chỉ cho đường `/v1/statement`. Nó gọi Trino bằng HTTPS và tài khoản `airflow_service` (chỉ đọc), ghi đè danh tính client gửi lên.
-- Superset ở `bi_net` không với tới proxy.
-- Khi DO chuyển sang Connection `trino_default` (HTTPS) thì gỡ proxy.
+**8. Trước đây có `trino-proxy`, vì sao gỡ?**
+- Proxy (nginx) từng là cầu nối để DAG `daily_report` của DO gọi Trino bằng HTTP không mật khẩu.
+- Ngày 07/12 Platform gỡ proxy vì:
+  - Đề bài không yêu cầu báo cáo email tự động; Superset Alerts & Reports đã gửi báo cáo.
+  - Bớt một đường HTTP không mật khẩu và một nơi giữ mật khẩu `airflow_service`.
+- Giờ mọi DAG/script đọc Trino đều qua HTTPS bằng Connection `trino_default` (chỉ đọc). Script `platform_check.py` dùng đúng lối này và đạt 12/12 PASS (mục 5–8).
 
 **9. Vì sao chọn và giữ các image hiện tại?**
 - Ưu tiên image chính thức, có ghim phiên bản; jar trong image được kiểm SHA-256.
@@ -96,7 +99,7 @@ Silver ghi nhận snapshot trước khi chạy. Lỗi ở bước MERGE hoặc k
 - **Triệu chứng:** ngày 06/12, sau khi Trino được tạo lại, `daily_report` lỗi 502.
 - **Nguyên nhân:** nginx chỉ tra IP của Trino một lần lúc khởi động, nên vẫn gọi vào IP cũ.
 - **Cách sửa:** dùng resolver DNS của Docker kèm biến upstream.
-- **Kiểm chứng:** khởi động lại Trino, proxy vẫn chạy.
+- **Kiểm chứng:** khởi động lại Trino, proxy vẫn chạy. (Sau đó proxy đã được gỡ ngày 07/12, xem câu 8.)
 
 ## E. Ranh giới production (trang 12)
 

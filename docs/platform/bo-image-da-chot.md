@@ -25,7 +25,7 @@
 | 8 | `superset*` | `lakehouse-superset:3.1.0` ← `apache/superset:3.1.0` | Pin driver Trino | Apache-2.0 |
 | 9 | `redis` | `valkey/valkey:8.1.9-alpine` | **Thay** `redis:7-alpine`; bật mật khẩu | BSD-3-Clause |
 | 10 | `mailpit` | `axllent/mailpit:v1.34.1` | Pin từ `latest` | MIT |
-| 12 | `trino-proxy` | `nginx:1.28.3-alpine` | **Thêm** (proxy HTTP → HTTPS cho `daily_report`) | BSD-2-Clause |
+| 12 | ~~`trino-proxy`~~ | ~~`nginx:1.28.3-alpine`~~ | **Đã gỡ ngày 07/12** (xem mục 3.12) | — |
 | 11 | (chạy 1 lần) | `httpd:2.4.71` | Pin từ `2.4` (chỉ dùng `htpasswd`) | Apache-2.0 |
 
 ### 2.1. Ma trận tương thích (đã chạy cùng nhau)
@@ -56,13 +56,15 @@
 
 ### 3.1. Oracle — `gvenzl/oracle-xe:21-slim`
 
+> **Từ 08/12/2026** dự án build image dẫn xuất `lakehouse-oracle-xe:21-slim` ([`infrastructure/oracle/Dockerfile`](../../infrastructure/oracle/Dockerfile)). Image này chỉ thêm một bước: trả `oradism` về quyền chuẩn của bộ cài Oracle (`root:oinstall`, setuid `4750`), kèm `cap_add: SYS_NICE` trong compose. Mục đích là bỏ lỗi `ORA-00800 [Set Priority Failed]` của VKTM/LGWR trong alert log. Ngoài ra, script `infrastructure/oracle/startdb/01-cau-hinh-container.sql` chạy mỗi lần khởi động, bỏ các lỗi image check và cảnh báo shared server. Chi tiết: `docs/platform/nghiem-thu/canh-bao-duoc-chap-nhan.md`.
+
 - **Vì sao chọn:** đề bài có nguồn Oracle. Code DE ghi cứng `oracle-db:1521/XEPDB1` (`src/ingestion/bronze_ingestor.py:48`), và volume `oracle_data` đã có dữ liệu nguồn. Image của Gerald Venzl (Oracle) là image Oracle XE phổ biến nhất trên Docker Hub: tự tạo `APP_USER`, có sẵn `healthcheck.sh`, bản `slim` nhỏ hơn bản đầy đủ.
 - **Vì sao không chọn khác:** image chính thức `container-registry.oracle.com` phải đăng nhập và chấp nhận điều khoản, khởi động chậm. `gvenzl/oracle-free:23-slim` (23ai) còn được duy trì, nhưng tên PDB mặc định là `FREEPDB1`: đổi sang sẽ phá code DE và phải nạp lại dữ liệu → để sau hạn nộp.
 - **Công nghệ bên trong:** Oracle Linux 8.10, Oracle Database XE 21c (CDB `XE` + PDB `XEPDB1`), listener TNS.
 - **Giải quyết vấn đề gì:** mô phỏng hệ thống nguồn giao dịch (core/CRM) để luyện ingest JDBC incremental theo `updated_at`.
 - **Thành phần chức năng:** listener (`tnslsnr`), các tiến trình nền `ora_*` (PMON, DBWn, LGWR…), PDB `XEPDB1`, schema ứng dụng `lakehouse`.
 - **Cổng / mạng:** 1521 (SQL*Net), publish `127.0.0.1:1521`; mạng `lakehouse_net`. Được gọi bởi Spark executor (JDBC) và Trino (catalog `oracle`).
-- **Bảo mật / phân quyền:** chạy user `oracle` (54321), không root. `ORACLE_PASSWORD` cho SYS/SYSTEM, `APP_USER` chỉ sở hữu schema của mình. Qua Trino, catalog `oracle` **chỉ đọc** với mọi user (`rules.json`).
+- **Bảo mật / phân quyền:** chạy user `oracle` (54321), không root. Chỉ riêng `oradism` là setuid root, đúng như bản cài Oracle chuẩn sau `root.sh`; nó chỉ dùng để đặt độ ưu tiên tiến trình, trong phạm vi `SYS_NICE` của container. `ORACLE_PASSWORD` cho SYS/SYSTEM, `APP_USER` chỉ sở hữu schema của mình. Qua Trino, catalog `oracle` **chỉ đọc** với mọi user (`rules.json`).
 - **Tài nguyên:** XE tự giới hạn 2 CPU, 2 GB RAM (SGA+PGA), 12 GB dữ liệu người dùng. Đo được ~1.9 GB; `mem_limit` 2.5 GB.
 - **Điểm yếu:** không mã nguồn mở; XE 21c không có bản vá; image build 09/2024. **Giảm thiểu:** chỉ mở `127.0.0.1`, chỉ là dữ liệu giả lập. **Lộ trình:** `gvenzl/oracle-free:23-slim` + PDB `XEPDB1`.
 
@@ -227,7 +229,9 @@
 
 ### 3.12. Proxy Trino nội bộ — `nginx:1.28.3-alpine`
 
-- **Vì sao chọn:** DAG `daily_report` (DataOps) gọi Trino bằng HTTP không mật khẩu qua biến `TRINO_HTTP_URL`, trong khi Trino bắt mật khẩu qua HTTPS. Proxy bắc cầu giữa hai bên mà không phải sửa DAG và không phải hạ bảo mật Trino. nginx là Docker Official Image; dòng 1.28 là bản stable; Alpine nhỏ (~50 MB).
+> **Đã gỡ ngày 07/12/2026.** Đề bài không yêu cầu báo cáo email tự động, Superset Alerts & Reports đã làm việc này, và proxy là một đường HTTP không mật khẩu. DAG nào cần đọc Trino dùng Connection `trino_default` (HTTPS), xem `van-hanh-platform.md` mục 4. Phần dưới giữ lại để tham khảo.
+
+- **Vì sao chọn (lúc đó):** DAG `daily_report` (DataOps) gọi Trino bằng HTTP không mật khẩu qua biến `TRINO_HTTP_URL`, trong khi Trino bắt mật khẩu qua HTTPS. Proxy bắc cầu giữa hai bên mà không phải sửa DAG và không phải hạ bảo mật Trino. nginx là Docker Official Image; dòng 1.28 là bản stable; Alpine nhỏ (~50 MB).
 - **Vì sao không chọn khác:**
   - Bật `allow-insecure-over-http` của Trino: mọi container cùng mạng (cả Superset qua `bi_net`) tự xưng được bất kỳ user nào.
   - Trino Gateway: nặng, cần DB riêng.
@@ -259,7 +263,6 @@
 | superset | 8088 | 127.0.0.1:8088 | | ✅ |
 | redis (Valkey) | 6379 | — | | ✅ |
 | mailpit | 1025, 8025 | 127.0.0.1:1025, 8025 | ✅ | ✅ |
-| trino-proxy | 8080 (HTTP → Trino HTTPS) | — | ✅ | |
 
 ## 5. Phân quyền theo lớp
 
@@ -315,7 +318,7 @@ Lúc rảnh cả stack dùng ~5.6 GB. Máy cần **tối thiểu 10 GB RAM cấp
 | Superset SQL Lab → Trino (người dùng chạy thật) | `SELECT … current_user` trên kết nối `Trino - Iceberg` (HTTPS 8443, user `superset_service`): **success** |
 | Quyền `superset_service` trên Trino | Đọc `iceberg.gold.fact_sales` (547.661 dòng): được. Đọc catalog `oracle`, `CREATE TABLE`, `DELETE` trên `iceberg`: **bị chặn** (`PERMISSION_DENIED`) |
 
-Pipeline đầy đủ của DE/DO (06/12): 4 DAG `*_pipeline` và `daily_report` đều `success` trên bộ image này. Chi tiết ở `docs/platform/ke-hoach-ghep-noi-de-do.md` mục 4.
+Pipeline đầy đủ của DE/DO (06/12): 4 DAG `*_pipeline` và `daily_report` đều `success` trên bộ image này. Số liệu kiểm chứng ở `docs/platform/pham-vi-va-ke-hoach-data-platform.md` mục 1.
 
 ## Nguồn
 

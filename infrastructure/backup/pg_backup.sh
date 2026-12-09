@@ -93,15 +93,20 @@ cleanup_old_backups() {
 # sẵn sàng -> lần đầu lỗi "Connection refused"; 5 phút sau thử lại là được.
 RETRY_SECONDS=300
 
+# Dung em khi `docker compose stop`: script chay o PID 1 nen KHONG co trap thi bo qua tin hieu va bi SIGKILL.
+# sleep chay nen + wait de tin hieu ngat duoc ngay ca luc dang cho (sleep chay truoc thi trap phai doi het gio ngu).
+# Dang pg_dump do thi sh doi lenh xong moi chay trap -> ban sao luu khong bi cat giua chung (stop_grace_period 30s).
+trap 'echo "[pg_backup] Nhan tin hieu dung, thoat"; exit 0' INT TERM
+
 while true; do
     if backup_once; then
         # Healthcheck trong docker-compose.yml nhìn ngày sửa của file này:
         # quá 36 giờ chưa được cập nhật -> container báo "unhealthy".
         touch "$BACKUP_DIR/.last_success"
         cleanup_old_backups
-        sleep "$INTERVAL_SECONDS"
+        sleep "$INTERVAL_SECONDS" & wait $!
     else
         echo "[pg_backup] THAT BAI, thu lai sau $RETRY_SECONDS giay" >&2
-        sleep "$RETRY_SECONDS"
+        sleep "$RETRY_SECONDS" & wait $!
     fi
 done

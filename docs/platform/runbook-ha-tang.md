@@ -1,5 +1,7 @@
 # Runbook sự cố hạ tầng — theo 4 nhóm lỗi trang 12 của đề bài
 
+> Bản đồ toàn bộ hạ tầng: [`ban-do-ha-tang.md`](ban-do-ha-tang.md).
+>
 > Chủ sở hữu: Data Platform. Lỗi của pipeline và dữ liệu nằm ở `docs/tong-hop-loi-va-cach-fix.md` (DE) và tài liệu DataOps.
 >
 > **Bước 0 cho mọi sự cố:** chạy `python infrastructure/scripts/platform_check.py`. Mục nào FAIL thì đi thẳng tới phần tương ứng bên dưới.
@@ -93,15 +95,13 @@ git status                                              # file cấu hình có b
 
 **Triệu chứng:**
 - SQL Lab hoặc Trino báo một trong các lỗi: `Access Denied`, `Catalog 'iceberg' not found`, `Failed to connect to iceberg-rest`, `S3 403 Forbidden`, `NoSuchBucket`.
-- `daily_report` báo HTTP 502.
 
 **Kiểm tra theo thứ tự từ trong ra ngoài:**
 ```bash
-docker compose ps minio iceberg-rest trino trino-proxy               # 1. dịch vụ còn khoẻ?
+docker compose ps minio iceberg-rest trino                           # 1. dịch vụ còn khoẻ?
 docker compose exec airflow-scheduler curl -s http://iceberg-rest:8181/v1/config   # 2. catalog trả lời?
 docker compose config | grep -E 'CATALOG_URI|CATALOG_WAREHOUSE'      # 3. đúng DB catalog và bucket?
 docker compose logs --tail 50 trino | grep -iE 'error|denied'        # 4. Trino báo gì?
-docker compose logs --tail 20 trino-proxy                            # 5. proxy (cho daily_report)
 ```
 
 **Sửa theo lỗi:**
@@ -112,13 +112,12 @@ docker compose logs --tail 20 trino-proxy                            # 5. proxy 
 | `Authentication failed` | Mật khẩu trong `.env` lệch với `password.db` | Làm theo `docs/xac-thuc-trino.md` |
 | `S3 403 Forbidden` | User `lakehouse-app` không có quyền trên bucket đang dùng | Thêm bucket vào `MINIO_APP_BUCKETS`, rồi chạy `docker compose up -d minio-init` |
 | `NoSuchBucket` hoặc bảng rỗng | Catalog trỏ sai bucket (thường do file override) | Kiểm bước 3. Bucket chuẩn là `lakehouse` |
-| `daily_report` lỗi 502 | Proxy giữ IP cũ của Trino | Đã sửa ngày 06/12 (proxy tự tra lại IP). Nếu vẫn lỗi: `docker compose restart trino-proxy` |
 | `Catalog not found` | Trino khởi động khi chưa có file catalog | `docker compose up -d --force-recreate trino` |
 
 ---
 
 ## Sau khi sửa
 
-1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 10/10.
+1. Chạy lại `python infrastructure/scripts/platform_check.py`: phải đạt 13/13 PASS (mã thoát 0). Trên máy mới Oracle chưa có dữ liệu, nên mục 13 FAIL là đúng kỳ vọng (xem `docs/dung-may-moi.md` bước 7).
 2. Chạy thử một pipeline: `docker compose exec airflow-scheduler airflow dags test customers_pipeline`.
 3. Ghi lỗi mới vào `docs/tong-hop-loi-va-cach-fix.md` (báo DE) hoặc vào file này (lỗi hạ tầng).
