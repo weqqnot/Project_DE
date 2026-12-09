@@ -4,7 +4,7 @@
 > Mỗi bước có 4 phần: **Để làm gì** · **Làm** · **Đúng khi thấy** · **Nếu lỗi**.
 > Mọi lệnh chạy trong **PowerShell**, tại thư mục chứa `docker-compose.yml`, trừ khi bước đó ghi khác.
 >
-> **Trên nhánh `platform/ha-tang`:** chỉ có phần hạ tầng, nên làm được **bước 0 đến bước 8**. Bước 9–11 chạy pipeline, cần code `src/` và `data/` của nhánh `ngntrongnam`. Các tài liệu `docs/platform/...` được nhắc trong file này cũng nằm ở nhánh đó.
+> **Trên nhánh `platform/ha-tang`:** chỉ có phần hạ tầng, nên làm được **bước 0 đến bước 8**. Bước 9–11 chạy pipeline, cần code `src/`, DAG và `data/` của DE/DataOps (có sau khi trưởng nhóm gộp nhánh). Các tài liệu `docs/platform/...` khác được nhắc trong file này nằm ở nhánh `ngntrongnam`.
 
 ---
 
@@ -122,7 +122,7 @@ docker info --format '{{.MemTotal}}'
 ```powershell
 New-Item -ItemType Directory -Path C:\repo -Force | Out-Null
 Set-Location C:\repo
-git clone --branch ngntrongnam https://github.com/weqqnot/Project_DE.git
+git clone --branch platform/ha-tang https://github.com/weqqnot/Project_DE.git
 Set-Location C:\repo\Project_DE
 git log --oneline -1
 ```
@@ -139,34 +139,13 @@ git log --oneline -1
 
 **Để làm gì:** file `.env` chứa mật khẩu và các cài đặt riêng của máy em. File này **không bao giờ được đưa lên git**; git đã được cấu hình để tự bỏ qua nó.
 
-**Làm:**
-1. Tạo `.env` từ file mẫu:
+**Làm:** tạo `.env` từ file mẫu:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-2. Sinh **Fernet key**. Đây là khoá để Airflow mã hoá mật khẩu nó lưu; thiếu khoá này thì hệ thống không chạy.
-
-```powershell
-python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
-```
-
-   Lệnh in ra một chuỗi dài, ví dụ `kX3v...Q8=`. **Copy chuỗi đó.**
-
-3. Mở `.env`:
-
-```powershell
-notepad .env
-```
-
-4. Tìm dòng `AIRFLOW__CORE__FERNET_KEY=`, dán chuỗi vừa copy vào **ngay sau dấu `=`**, rồi **lưu file**. Ví dụ:
-
-```dotenv
-AIRFLOW__CORE__FERNET_KEY=kX3v...Q8=
-```
-
-5. Các mật khẩu khác trong `.env` (`change...`) dùng được ngay cho máy thử nghiệm. Nếu muốn đổi, đổi **trước bước 6**: đổi sau khi đã chạy thì phải làm thêm các bước khác.
+File mẫu đã có sẵn mọi giá trị cho máy lab, gồm cả Fernet key (khoá Airflow dùng để mã hoá mật khẩu nó lưu) và mật khẩu 3 tài khoản Trino. Muốn đổi mật khẩu thì mở `notepad .env` và đổi **trước bước 6**; đổi sau khi đã chạy thì phải làm thêm các bước khác.
 
 **Đúng khi thấy:** lệnh sau chạy xong mà **không in gì**:
 
@@ -175,56 +154,34 @@ docker compose config --quiet
 ```
 
 **Nếu lỗi:**
-- `Thieu AIRFLOW__CORE__FERNET_KEY`: chưa dán key, hoặc chưa lưu file `.env`.
+- `Thieu ... trong .env`: file `.env` thiếu biến đó. Copy lại từ `.env.example`.
 - Mật khẩu `SUPERSET_DB_PASSWORD` không được chứa các ký tự `@ : / ? #`.
 
 ---
 
-## Bước 5. Tạo chứng chỉ và tài khoản Trino
+## Bước 5. Chứng chỉ và tài khoản Trino (tự động)
 
 **Để làm gì:** Trino là "cửa" để đọc dữ liệu bằng SQL. Cửa này có khoá:
 - **Chứng chỉ** để kết nối được mã hoá (HTTPS).
 - **Tài khoản và mật khẩu** để biết ai đang truy cập.
 
-Bước này tạo 3 tài khoản:
+**Làm:** không cần làm gì. Ở bước 6, service `trino-auth-init` tự tạo chứng chỉ và 3 tài khoản, mật khẩu lấy từ `.env`:
 
-| Tài khoản | Ai dùng |
-|---|---|
-| `hocvien` | Em, khi tự gõ SQL |
-| `superset_service` | Superset (trang web truy vấn) |
-| `airflow_service` | Airflow (gửi báo cáo hằng ngày) |
+| Tài khoản | Ai dùng | Mật khẩu trong `.env` |
+|---|---|---|
+| `hocvien` | Em, khi tự gõ SQL | `TRINO_HOCVIEN_PASSWORD` |
+| `superset_service` | Superset (trang web truy vấn) | `TRINO_SUPERSET_PASSWORD` |
+| `airflow_service` | Airflow (gửi báo cáo hằng ngày) | `TRINO_AIRFLOW_PASSWORD` |
 
-**Làm:**
-1. Chạy cả khối sau. Lần đầu, Docker sẽ tải một image nhỏ.
+Các file tạo ra nằm trong `infrastructure/trino/.auth/` (git bỏ qua thư mục này). Tài khoản đã có thì lần sau được giữ nguyên.
 
-```powershell
-$trinoFolder = Join-Path (Get-Location).Path 'infrastructure\trino'
-$authFolder = Join-Path $trinoFolder '.auth'
-New-Item -ItemType Directory -Force $authFolder | Out-Null
-$authMount = "type=bind,source=$authFolder,target=/work"
-$scriptMount = "type=bind,source=$trinoFolder\init-auth.sh,target=/init-auth.sh,readonly"
-docker run --rm -it --user 1000:1000 --mount $authMount --mount $scriptMount --entrypoint sh httpd:2.4.71 /init-auth.sh hocvien superset_service airflow_service
-```
-
-2. Lệnh sẽ hỏi mật khẩu **3 lần**, lần lượt cho `hocvien`, `superset_service`, `airflow_service`.
-   - Mỗi lần hỏi `New password:` thì gõ mật khẩu, Enter, rồi gõ lại một lần nữa.
-   - Ký tự gõ vào **sẽ không hiện ra**; đó là bình thường.
-   - **Ghi 3 mật khẩu này ra giấy hoặc trình quản lý mật khẩu.** Mất thì phải làm lại bước này.
-   - Mật khẩu của `airflow_service` **không được chứa** dấu `"` hoặc `\`.
-
-3. Mở `.env` (`notepad .env`), tìm dòng `TRINO_AIRFLOW_PASSWORD=`, thay phần sau dấu `=` bằng **mật khẩu của `airflow_service`**, rồi lưu file.
-
-**Đúng khi thấy:** dòng cuối in `Trino authentication files are ready.`
-
-**Nếu lỗi:**
-- Bị dừng giữa chừng: chạy lại cả khối. Tài khoản đã tạo được giữ nguyên, script chỉ hỏi những tài khoản còn thiếu.
-- Muốn đặt lại mật khẩu: xem `docs/xac-thuc-trino.md` mục 7.
+**Nếu lỗi:** muốn đặt lại mật khẩu thì xem `docs/xac-thuc-trino.md` mục 7.
 
 ---
 
 ## Bước 6. Bật toàn bộ hạ tầng
 
-**Để làm gì:** tải image, build các phần riêng của dự án, rồi bật cả 19 chương trình.
+**Để làm gì:** tải image, build các phần riêng của dự án, rồi bật cả 20 chương trình.
 
 **Làm:**
 
@@ -244,13 +201,13 @@ docker compose ps -a --format "table {{.Service}}\t{{.Status}}"
 
 | Service | Trạng thái đúng |
 |---|---|
-| `minio-init`, `airflow-init`, `superset-init`, `airflow-log-cleanup` | `Exited (0)`. Đây là các chương trình chạy **một lần** để chuẩn bị, xong thì tự tắt |
+| `trino-auth-init`, `minio-init`, `airflow-init`, `superset-init`, `airflow-log-cleanup` | `Exited (0)`. Đây là các chương trình chạy **một lần** để chuẩn bị, xong thì tự tắt |
 | Tất cả service còn lại (15 service) | `Up ... (healthy)` |
 
 Nếu vài service còn ghi `(health: starting)`, đợi thêm 2 phút rồi chạy lại lệnh.
 
 **Nếu lỗi:**
-- `ports are not available ... 5432`: máy em có sẵn PostgreSQL cài trên Windows đang dùng cổng 5432. Mở `.env`, đổi `POSTGRES_HOST_PORT=5432` thành `POSTGRES_HOST_PORT=5433`, lưu file, rồi chạy lại `docker compose up -d`.
+- `ports are not available ... 5433`: cổng 5433 đã bị chương trình khác dùng. Mở `.env`, đổi `POSTGRES_HOST_PORT=5433` sang một cổng trống khác (ví dụ `5434`), lưu file, rồi chạy lại `docker compose up -d`. Mặc định là 5433 chứ không phải 5432, để không đụng PostgreSQL cài sẵn trên Windows.
 - Cổng khác bị chiếm (`port is already allocated`): xem `docs/platform/runbook-ha-tang.md` mục 1.
 - `dependency failed to start: container trino is unhealthy`: lần đầu Trino khởi động hơi chậm. Đợi 1 phút rồi chạy lại `docker compose up -d`.
 - `The container name ... is already in use`: máy còn container của một bộ cũ. Xem lưu ý ở bước 0.
@@ -280,36 +237,13 @@ Sau khi hạ tầng khỏe mạnh, có thể làm theo hướng dẫn dựng Ops
 
 ---
 
-## Bước 8. Nối Superset với Trino
+## Bước 8. Thử Superset với Trino
 
-**Để làm gì:** Superset là trang web để gõ SQL. Bước này chỉ cho Superset biết cách vào Trino.
-
-> Cách nhanh: `python infrastructure/scripts/dang_ky_trino_superset.py` làm tự động toàn bộ bước này (cần làm xong bước 5). Muốn tự bấm từng bước thì làm như dưới đây.
+**Để làm gì:** Superset là trang web để gõ SQL. Kết nối `Trino - Iceberg` đã được `superset-init` tự tạo ở bước 6 (file `infrastructure/superset/dang_ky_trino.py`). Bước này chỉ để thử.
 
 **Làm:**
-1. Lấy nội dung chứng chỉ, rồi copy **toàn bộ** chữ được in ra, kể cả 2 dòng `BEGIN` và `END`:
-
-```powershell
-Get-Content -Raw infrastructure/trino/.auth/files/tls/ca.crt
-```
-
-2. Mở http://localhost:8088 và đăng nhập. Tên đăng nhập và mật khẩu là giá trị của `SUPERSET_ADMIN_USER` và `SUPERSET_ADMIN_PASSWORD` trong `.env`.
-3. Vào **Settings** (góc phải trên) → **Database Connections** → **+ Database**.
-4. Ở danh sách, chọn **Trino**. Nếu không thấy, chọn **Other**.
-5. Điền:
-   - **Display name:** `Trino - Iceberg`
-   - **SQLAlchemy URI:** `trino://superset_service@trino:8443/iceberg`
-6. Mở tab **Advanced**:
-   - **Security → Root certificate:** dán chứng chỉ đã copy ở bước 8.1.
-   - **Security → Secure extra:** dán đoạn sau, rồi thay `MAT_KHAU_SUPERSET_SERVICE` bằng mật khẩu của `superset_service` ở bước 5:
-
-```json
-{"auth_method": "basic", "auth_params": {"username": "superset_service", "password": "MAT_KHAU_SUPERSET_SERVICE"}}
-```
-
-   - **SQL Lab:** tích **Expose database in SQL Lab**.
-7. Bấm **Connect** (hoặc **Finish**).
-8. Vào **SQL → SQL Lab**, chọn database `Trino - Iceberg`, gõ câu sau rồi bấm **Run**:
+1. Mở http://localhost:8088 và đăng nhập. Tên đăng nhập và mật khẩu là giá trị của `SUPERSET_ADMIN_USER` và `SUPERSET_ADMIN_PASSWORD` trong `.env`.
+2. Vào **SQL → SQL Lab**, chọn database `Trino - Iceberg`, gõ câu sau rồi bấm **Run**:
 
 ```sql
 SELECT current_user
@@ -318,8 +252,8 @@ SELECT current_user
 **Đúng khi thấy:** kết quả là `superset_service`.
 
 **Nếu lỗi:**
-- `certificate verify failed`: chứng chỉ dán thiếu dòng `BEGIN` hoặc `END`. Copy lại.
-- `Authentication failed`: sai mật khẩu `superset_service`.
+- Không thấy `Trino - Iceberg`: xem `docker compose logs superset-init`. Dòng cuối phải là `Da tao ket noi 'Trino - Iceberg'` hoặc `... da ton tai, bo qua`.
+- `Authentication failed`: mật khẩu `TRINO_SUPERSET_PASSWORD` trong `.env` đã bị đổi sau lần chạy đầu. Xem `docs/xac-thuc-trino.md` mục 7.
 
 ---
 
@@ -524,8 +458,8 @@ docker compose up -d
 |---|---|
 | Máy rất chậm, container tự khởi động lại | Thiếu RAM. Xem lại bước 2. Khi chạy pipeline có thể tạm tắt Superset: `docker compose stop superset superset-worker superset-beat` |
 | `port is already allocated` | Cổng bị chương trình khác chiếm. Xem `docs/platform/runbook-ha-tang.md` mục 1 |
-| Trino báo `Authentication failed` | Sai mật khẩu. Xem lại bước 5 |
-| Superset không thấy `Trino - Iceberg` trong SQL Lab | Chưa tích **Expose database in SQL Lab** ở bước 8.6 |
+| Trino báo `Authentication failed` | Sai mật khẩu. Mật khẩu đúng là các biến `TRINO_*_PASSWORD` trong `.env` (bước 5) |
+| Superset không thấy `Trino - Iceberg` trong SQL Lab | Xem `docker compose logs superset-init` (bước 8) |
 | Đĩa đầy | `docker builder prune` (xoá cache build, an toàn) |
 | Lỗi khác | Xem log bằng `docker compose logs --tail 50 <tên service>`, rồi tra `docs/platform/runbook-ha-tang.md` |
 

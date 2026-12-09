@@ -2,7 +2,28 @@
 
 Airflow điều phối, Spark xử lý, Iceberg quản lý bảng, MinIO giữ tệp và Trino chạy SQL. Superset SQL Lab là nơi người dùng gửi và lưu câu truy vấn.
 
-> **Nhánh này chỉ chứa phần dựng hạ tầng** của nhóm 5: Docker Compose, Dockerfile, cấu hình từng service, script kiểm tra. Code pipeline (`src/`), test và tài liệu đầy đủ nằm ở nhánh `ngntrongnam` / `main` của repo nhóm.
+> **Nhánh này chỉ chứa phần dựng hạ tầng** của nhóm 5: Docker Compose, Dockerfile, cấu hình từng service. Code pipeline (`src/`), DAG và tài liệu đầy đủ nằm ở nhánh của DE/DataOps, trưởng nhóm sẽ gộp sau.
+
+## Chạy nhanh
+
+Cần Docker Desktop (Compose 2.24.0 trở lên) và cấp cho Docker khoảng 8 GB RAM. Mở PowerShell tại thư mục này:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d --build
+```
+
+Lần đầu mất khoảng 15–20 phút để tải và build image. Xong khi `docker compose ps -a` cho thấy mọi service chạy lâu đều `healthy`, còn `trino-auth-init`, `airflow-init`, `superset-init`, `minio-init`, `airflow-log-cleanup` đều `Exited (0)`. Không cần làm thêm bước nào:
+- tài khoản và chứng chỉ HTTPS của Trino do `trino-auth-init` tự tạo;
+- kết nối `Trino - Iceberg` trong Superset do `superset-init` tự tạo.
+
+Tài khoản đăng nhập (giá trị lab trong `.env`):
+
+| Nơi | Tài khoản | Mật khẩu |
+|---|---|---|
+| Airflow, Superset | `admin` | `change-me` |
+| MinIO | `minioadmin` | `change-me` |
+| Trino (tự gõ SQL) | `hocvien` | `hocvien-lab` |
 
 ```mermaid
 flowchart LR
@@ -18,39 +39,30 @@ Bronze tiếp nhận dữ liệu từ nguồn, Silver làm sạch và kiểm tra
 
 ## Bắt đầu từ đâu
 
-1. [Dựng máy mới trên Windows](docs/dung-may-moi.md): làm **bước 0 đến bước 8**. Mỗi bước có kết quả để đối chiếu. Bước 9–11 chạy pipeline, cần code `src/` của nhánh nhóm.
-2. [Xác thực Trino](docs/xac-thuc-trino.md): tạo tài khoản, chứng chỉ HTTPS, nối Superset.
+1. [Dựng máy mới trên Windows](docs/dung-may-moi.md): hướng dẫn từng bước cho người lần đầu, **bước 0 đến bước 8**. Bước 9–11 chạy pipeline, cần code của DE/DataOps.
+2. [Xác thực Trino](docs/xac-thuc-trino.md): tài khoản, HTTPS, phân quyền, đổi mật khẩu.
 
 ## 1. Yêu cầu
 
 - Docker Desktop với WSL2 backend trên Windows và Docker Compose 2.24.0 trở lên.
 - RAM cấp cho Docker tối thiểu khoảng 8 GB.
 
-## 2. Cấu hình lần đầu
+## 2. Mật khẩu trong `.env`
 
-Mở PowerShell tại thư mục có `docker-compose.yml`:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-Điền giá trị thật vào `.env` và giữ tệp này ngoài Git.
+`.env.example` có sẵn giá trị lab (mật khẩu, Fernet key) để chạy được ngay. Dùng ngoài máy lab thì đổi hết các giá trị đó **trước lần `up` đầu tiên**, và không đưa `.env` lên Git.
 
 - Mọi mật khẩu chỉ khai báo trong `.env`. Không file cấu hình nào ghi mật khẩu: MinIO đi qua khối `x-s3-env` (`AWS_*`) trong `docker-compose.yml`, catalog Trino đọc bằng `${ENV:...}`.
 - Đổi mật khẩu xong thì chạy `docker compose up -d` để tạo lại container. Riêng Oracle và Postgres trên volume đã có thì phải đổi thêm bằng `ALTER USER`, vì script khởi tạo chỉ chạy lần đầu.
 - `SUPERSET_DB_PASSWORD` không được chứa `@ : / ? #`, vì mật khẩu này bị ghép vào chuỗi kết nối Postgres của Superset. `TRINO_AIRFLOW_PASSWORD` không được chứa `"` hoặc `\`.
 
+- Mật khẩu Trino (`TRINO_*_PASSWORD`) chỉ được dùng ở lần `up` đầu. Đổi sau đó thì làm theo [xác thực Trino](docs/xac-thuc-trino.md).
+
 ## 3. Chạy hạ tầng
 
-Trước lần khởi động đầu tiên trên mỗi máy, tạo chứng chỉ và tài khoản Trino theo [bước chuẩn bị xác thực](docs/xac-thuc-trino.md#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ).
-
 ```powershell
-docker compose config --quiet      # không in gì là cấu hình hợp lệ
 docker compose up -d --build
 docker compose ps -a
 ```
-
-Lần đầu cần tải image và build. Khi xong, các service chạy lâu đều `healthy`. `airflow-init`, `superset-init`, `minio-init` và `airflow-log-cleanup` kết thúc với `Exited (0)`.
 
 Sau đó mở thử từng giao diện ở mục 4: trang nào cũng phải mở được.
 
@@ -81,13 +93,12 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
 └── infrastructure/
     ├── airflow/                # Dockerfile (jar Spark có kiểm SHA-256), config/; dags/, plugins/ để trống (DE/DataOps bổ sung khi gộp)
     ├── spark/                  # Dockerfile (Python 3.12) + conf/spark-defaults.conf (Iceberg, S3, JDBC)
-    ├── trino/                  # etc/ (catalog, xác thực mật khẩu, rules.json phân quyền) + init-auth.sh
-    ├── superset/               # Dockerfile (driver Trino) + superset_config.py
+    ├── trino/                  # etc/ (catalog, xác thực mật khẩu, rules.json phân quyền) + init-auth.sh (tự tạo tài khoản, chứng chỉ)
+    ├── superset/               # Dockerfile (driver Trino) + superset_config.py + dang_ky_trino.py (tự nối Superset với Trino)
     ├── postgres/init/          # Tạo DB cho Airflow, Superset, Iceberg catalog
     ├── minio/                  # init-minio.sh: bucket lakehouse, versioning, user ứng dụng
     ├── backup/                 # pg_backup.sh: sao lưu Postgres hằng ngày, giữ 14 ngày
-    ├── airflow-log-cleanup/    # Dọn log Airflow cũ
-    └── scripts/                # dang_ky_trino_superset.py: nối Superset với Trino (bước 8)
+    └── airflow-log-cleanup/    # Dọn log Airflow cũ
 ```
 
 File cấu hình hạ tầng không có comment. Lý do và cách rollback của từng dòng nằm trong [giải thích cấu hình](docs/platform/giai-thich-cau-hinh.md).

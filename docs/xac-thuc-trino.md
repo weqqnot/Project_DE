@@ -2,7 +2,7 @@
 
 Hướng dẫn này dùng **Windows PowerShell, Docker Desktop và Trino 455** trong Project DE. Sau khi làm xong, em có thể đăng nhập Trino, chứng minh mật khẩu sai bị từ chối, rồi chạy SQL từ Superset. Trino dùng một tệp mật khẩu trên chính máy lab, nên bài thực hành chỉ cần các dịch vụ sẵn có trong dự án. [Trino 455 · Password file authentication](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/password-file.md)
 
-Để bắt đầu thực hành, [tạo chứng chỉ và hai tài khoản](#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ), [thử đăng nhập](#5-kiểm-tra-trino-bằng-cli-và-trình-duyệt) rồi [nối Superset](#6-nối-superset-sql-lab-với-trino).
+Chứng chỉ, tài khoản và kết nối Superset được tạo tự động khi `docker compose up` ([mục 3](#3-chuẩn-bị-mật-khẩu-và-chứng-chỉ)). Để thực hành, [thử đăng nhập](#5-kiểm-tra-trino-bằng-cli-và-trình-duyệt) rồi [thử Superset](#6-nối-superset-sql-lab-với-trino).
 
 ## 1. Hiểu Trino bảo vệ điều gì
 
@@ -33,42 +33,36 @@ flowchart LR
 
 Mở Docker Desktop và PowerShell tại thư mục chứa `docker-compose.yml`, ví dụ `Set-Location C:\repo\Project_DE`. Trên máy mới, tạo `.env` theo [hướng dẫn dựng máy Windows](dung-may-moi.md#bước-4-tạo-file-cấu-hình-env). Kiểm tra `docker compose version` trả về phiên bản 2.24.0 trở lên. [Docker · Tệp môi trường tùy chọn](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)
 
-### Bước 1. Tạo chứng chỉ và hai tài khoản
+### Bước 1. Tài khoản và chứng chỉ được tạo tự động
 
-Dán cả khối vào PowerShell. Script dùng OpenSSL để tạo chứng chỉ và `htpasswd` để tạo tài khoản. Docker tải image Apache nếu máy chưa có sẵn. [Docker Hub · Official httpd image](https://hub.docker.com/_/httpd)
+Không cần chạy lệnh nào. Khi `docker compose up`, service một lần `trino-auth-init` chạy [`init-auth.sh`](../infrastructure/trino/init-auth.sh) trước Trino. Script dùng OpenSSL để tạo chứng chỉ và `htpasswd` để tạo 3 tài khoản, mật khẩu lấy từ `.env`: [Docker Hub · Official httpd image](https://hub.docker.com/_/httpd)
 
-```powershell
-$trinoFolder = Join-Path (Get-Location).Path 'infrastructure\trino'
-$authFolder = Join-Path $trinoFolder '.auth'
-New-Item -ItemType Directory -Force $authFolder | Out-Null
-$authMount = "type=bind,source=$authFolder,target=/work"
-$scriptMount = "type=bind,source=$trinoFolder\init-auth.sh,target=/init-auth.sh,readonly"
+| Tài khoản | Dùng cho | Biến trong `.env` |
+| --- | --- | --- |
+| `hocvien` | Thực hành, tự gõ SQL | `TRINO_HOCVIEN_PASSWORD` |
+| `superset_service` | Superset SQL Lab | `TRINO_SUPERSET_PASSWORD` |
+| `airflow_service` | DAG Airflow cần đọc Trino (Connection `trino_default`, ví dụ `daily_report` của DataOps) | `TRINO_AIRFLOW_PASSWORD` |
 
-docker run --rm -it --user 1000:1000 --mount $authMount --mount $scriptMount --entrypoint sh httpd:2.4.71 /init-auth.sh hocvien superset_service airflow_service
-```
-
-Script hỏi ba mật khẩu theo thứ tự `hocvien` để thực hành, `superset_service` để nối SQL Lab và `airflow_service` cho các DAG Airflow cần đọc Trino (Connection `trino_default`, ví dụ `daily_report` của DataOps). Ghi mật khẩu của `airflow_service` vào biến `TRINO_AIRFLOW_PASSWORD` trong `.env`. Script cũng chép chứng chỉ CA công khai sang `infrastructure/trino/.auth/public/ca.crt` để container Airflow kiểm tra TLS mà không cần thấy `password.db`. Máy đã tạo tài khoản trước đây chỉ cần chạy lại lệnh: tài khoản cũ được giữ, chỉ hỏi mật khẩu cho tài khoản mới. Khi thấy `New password:`, nhập mật khẩu, nhấn Enter rồi nhập lại. Ký tự gõ sẽ được ẩn. Lưu hai mật khẩu ở nơi quản lý mật khẩu của em. Khi thấy `Trino authentication files are ready`, chuyển sang bước 2. Chạy lại lệnh để tiếp tục nếu lần trước dừng giữa chừng. Script giữ các tài khoản và chứng chỉ đã tạo.
-
-Container tạo tệp chạy với mã người dùng và nhóm `1000:1000`, trùng với tài khoản trong image Trino. Git bỏ qua toàn bộ thư mục `.auth`. [Script tạo tệp](../infrastructure/trino/init-auth.sh) · [Docker · Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
+Script cũng chép chứng chỉ CA công khai sang `infrastructure/trino/.auth/public/ca.crt` để Airflow và Superset kiểm tra TLS mà không cần thấy `password.db`. Tài khoản và chứng chỉ đã có thì lần sau được giữ nguyên. Vì vậy đổi biến `TRINO_*_PASSWORD` sau lần chạy đầu **không** đổi mật khẩu thật; muốn đổi thì làm theo mục 7. Cuối script, các tệp được chuyển cho người dùng `1000:1000`, trùng với tài khoản trong image Trino. Git bỏ qua toàn bộ thư mục `.auth`. [Docker · Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
 
 | Tệp trong `.auth` | Vai trò |
 | --- | --- |
-| `trino.env` | Chứa khóa ngẫu nhiên để các node Trino xác thực lẫn nhau. |
+| `files/shared_secret` | Chứa khóa ngẫu nhiên để các node Trino xác thực lẫn nhau. |
 | `files/password.db` | Chứa tên tài khoản và mã băm bcrypt. |
 | `files/tls/ca.crt` | Chứng chỉ công khai của CA lab. Máy khách dùng bản này để kiểm tra chứng chỉ Trino. |
 | `files/tls/trino.pem` | Chứa chứng chỉ máy chủ và khóa riêng. Trino giữ khóa riêng để chứng minh mình sở hữu chứng chỉ. |
 
-**CA** là bên ký chứng chỉ. Script tạo một CA riêng cho lab và dùng nó ký chứng chỉ Trino trong 365 ngày. Danh sách tên hợp lệ trong chứng chỉ, gọi là **SAN**, chứa `localhost` và `trino` để Windows và Superset đều kiểm tra được đúng tên máy chủ. Khóa ký của CA chỉ tồn tại tạm trong container tạo chứng chỉ. [OpenSSL · req](https://docs.openssl.org/3.5/man1/openssl-req/) · [OpenSSL · x509](https://docs.openssl.org/3.5/man1/openssl-x509/) · [OpenSSL · Subject Alternative Name](https://docs.openssl.org/3.5/man5/x509v3_config/#subject-alternative-name)
+**CA** là bên ký chứng chỉ. Script tạo một CA riêng cho lab và dùng nó ký chứng chỉ Trino trong 365 ngày. Danh sách tên hợp lệ trong chứng chỉ, gọi là **SAN**, chứa `localhost` và `trino` để Windows và Superset đều kiểm tra được đúng tên máy chủ. Khóa ký của CA bị xoá ngay sau khi ký xong, không nằm lại trên đĩa. [OpenSSL · req](https://docs.openssl.org/3.5/man1/openssl-req/) · [OpenSSL · x509](https://docs.openssl.org/3.5/man1/openssl-x509/) · [OpenSSL · Subject Alternative Name](https://docs.openssl.org/3.5/man5/x509v3_config/#subject-alternative-name)
 
 ### Bước 2. Khởi động Trino
 
 ```powershell
 docker compose config --quiet
-docker compose up -d --wait --wait-timeout 120 trino
-docker compose ps trino
+docker compose up -d --wait --wait-timeout 180 trino
+docker compose ps -a trino-auth-init trino
 ```
 
-Nếu lệnh đầu báo lỗi, xem lại đường dẫn và tệp `.env` trước khi chạy tiếp. Compose sẽ khởi động các dịch vụ phụ thuộc của Trino nếu cần. Kết quả đúng là Trino `healthy` với ánh xạ `127.0.0.1:8082->8443/tcp`. Nếu muốn bật cả Airflow và Superset trên máy mới, tiếp tục theo [hướng dẫn chạy hạ tầng](dung-may-moi.md#bước-6-bật-toàn-bộ-hạ-tầng). [Docker · docker compose up](https://docs.docker.com/reference/cli/docker/compose/up/)
+Nếu lệnh đầu báo lỗi, xem lại tệp `.env` trước khi chạy tiếp. Compose tự chạy `trino-auth-init` và các dịch vụ phụ thuộc khác của Trino. Kết quả đúng là `trino-auth-init` `Exited (0)`. Kết quả đúng là Trino `healthy` với ánh xạ `127.0.0.1:8082->8443/tcp`. Nếu muốn bật cả Airflow và Superset trên máy mới, tiếp tục theo [hướng dẫn chạy hạ tầng](dung-may-moi.md#bước-6-bật-toàn-bộ-hạ-tầng). [Docker · docker compose up](https://docs.docker.com/reference/cli/docker/compose/up/)
 
 ## 4. Đọc từng dòng cấu hình chính
 
@@ -82,7 +76,7 @@ Nếu lệnh đầu báo lỗi, xem lại đường dẫn và tệp `.env` trư�
 | `internal-communication.shared-secret=${ENV:TRINO_INTERNAL_SHARED_SECRET}` | Đọc khóa nội bộ từ môi trường. Trino yêu cầu khóa khi bật xác thực phía client, kể cả lab một node. Nếu thêm worker, các node phải dùng cùng một giá trị. |
 | `password-authenticator.properties` · `password-authenticator.name=file` | Chọn bộ xác thực đọc từ tệp. |
 | `file.password-file=/run/trino-auth/password.db` | Chỉ đường dẫn của tệp mã băm bên trong container. |
-| `docker-compose.yml` · `env_file` và bind mount | Compose đưa shared secret từ `trino.env` vào môi trường của Trino và gắn các thư mục ở chế độ chỉ đọc. Các dịch vụ khác có thể chạy trước bước khởi tạo Trino. |
+| `docker-compose.yml` · `entrypoint` của `trino` | Đọc tệp `shared_secret` vào biến `TRINO_INTERNAL_SHARED_SECRET` rồi chạy Trino. Thư mục `.auth/files` được gắn ở chế độ chỉ đọc. Trino chỉ khởi động sau khi `trino-auth-init` xong. |
 
 Người dùng gửi **mật khẩu** để xác thực với coordinator. Trino lưu **mã băm** trong tệp. Máy khách tin **chứng chỉ CA** để kiểm tra máy chủ. Trino giữ **khóa riêng TLS** để thiết lập kết nối. Các node dùng **shared secret** cho xác thực nội bộ. [Cấu hình thực tế](../infrastructure/trino/etc/config.properties) · [Trino 455 · Password file](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/password-file.md) · [Trino 455 · Internal communication](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/internal-communication.md) · [Trino 455 · Secrets](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/secrets.md) · [Trino 455 · Docker health check](https://github.com/trinodb/trino/blob/455/core/docker/bin/health-check)
 
@@ -139,21 +133,14 @@ Mở [Trino Web UI](https://localhost:8082/ui/) và thử mật khẩu sai trư�
 
 ## 6. Nối Superset SQL Lab với Trino
 
-1. Mở [Superset](http://localhost:8088) và đăng nhập bằng tài khoản quản trị Superset. Vào **Settings → Database Connections**. Nếu đã có **Trino - Iceberg**, chỉnh sửa kết nối đó để các truy vấn đã lưu tiếp tục trỏ đến cùng mục. Nếu dựng mới, tạo một kết nối Trino bằng SQLAlchemy URI. [Superset · Connecting Through the UI](https://superset.apache.org/docs/databases/#connecting-through-the-ui)
-2. Điền **SQLAlchemy URI** là `trino://superset_service@trino:8443/iceberg`. Trong **Advanced → Security**, dán toàn bộ nội dung tệp `infrastructure/trino/.auth/files/tls/ca.crt` vào **Root certificate**, gồm hai dòng `BEGIN CERTIFICATE` và `END CERTIFICATE`. Mở tệp bằng Notepad hoặc lấy nội dung bằng `Get-Content -Raw infrastructure/trino/.auth/files/tls/ca.crt`. Superset dùng CA này để kiểm tra TLS khi gọi `trino:8443`. [Superset 3.1.0 · Root certificate](https://github.com/apache/superset/blob/3.1.0/superset-frontend/src/features/databases/DatabaseModal/ExtraOptions.tsx#L346-L396) · [Superset 3.1.0 · Kiểm tra TLS và xác thực Trino](https://github.com/apache/superset/blob/3.1.0/superset/db_engine_specs/trino.py#L241-L297)
-3. Trong **Secure extra**, dán JSON bên dưới và thay `MAT_KHAU_SUPERSET_SERVICE` bằng mật khẩu của tài khoản dịch vụ. Nếu mật khẩu có dấu nháy kép hoặc dấu gạch chéo ngược, nhập theo cú pháp JSON `\"` hoặc `\\`. Nếu kết nối có các khóa cấu hình riêng trong **Secure extra**, giữ chúng và chỉ cập nhật hai khóa xác thực bên dưới. [Superset 3.1.0 · BasicAuthentication cho Trino](https://github.com/apache/superset/blob/3.1.0/superset/db_engine_specs/trino.py#L259-L294)
+Kết nối **Trino - Iceberg** được `superset-init` tự tạo bằng [`dang_ky_trino.py`](../infrastructure/superset/dang_ky_trino.py), với các giá trị: [Superset 3.1.0 · Kiểm tra TLS và xác thực Trino](https://github.com/apache/superset/blob/3.1.0/superset/db_engine_specs/trino.py#L241-L297)
 
-```json
-{
-  "auth_method": "basic",
-  "auth_params": {
-    "username": "superset_service",
-    "password": "MAT_KHAU_SUPERSET_SERVICE"
-  }
-}
-```
+- **SQLAlchemy URI:** `trino://superset_service@trino:8443/iceberg`.
+- **Root certificate:** nội dung `infrastructure/trino/.auth/public/ca.crt`. Superset dùng CA này để kiểm tra TLS khi gọi `trino:8443`.
+- **Secure extra:** `{"auth_method": "basic", "auth_params": {"username": "superset_service", "password": <TRINO_SUPERSET_PASSWORD>}}`. [Superset 3.1.0 · BasicAuthentication cho Trino](https://github.com/apache/superset/blob/3.1.0/superset/db_engine_specs/trino.py#L259-L294)
+- **Expose database in SQL Lab:** bật. **Impersonate logged in user:** tắt.
 
-4. Trong **Advanced → SQL Lab**, bật **Expose database in SQL Lab**. Giữ **Impersonate logged in user** tắt trong **Security**. Lưu kết nối rồi mở **SQL → SQL Lab**, chọn **Trino - Iceberg**, chọn schema `gold` nếu đã có và chạy hai câu dưới đây lần lượt. [Superset 3.1.0 · Tùy chọn kết nối](https://github.com/apache/superset/blob/3.1.0/superset-frontend/src/features/databases/DatabaseModal/ExtraOptions.tsx)
+Đã có kết nối cùng tên thì script bỏ qua, nên `up` lại nhiều lần vẫn an toàn. Để thử, mở [Superset](http://localhost:8088), đăng nhập bằng tài khoản quản trị, vào **SQL → SQL Lab**, chọn **Trino - Iceberg** và chạy hai câu dưới đây lần lượt.
 
 ```sql
 SELECT current_user AS tai_khoan;
@@ -164,7 +151,7 @@ Câu đầu phải trả về `superset_service`. Câu sau trả số dòng củ
 
 ## 7. Đổi mật khẩu và đọc lỗi
 
-Để đổi mật khẩu, chạy khối lệnh dưới đây tại thư mục repo. Thay `hocvien` bằng `superset_service` nếu đổi mật khẩu của Superset, rồi cập nhật **Secure extra** cùng lúc. Trino đọc lại tệp theo chu kỳ mặc định 5 giây. Thử bằng phiên đăng nhập mới. [Trino 455 · file.refresh-period](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/password-file.md#password-authenticator-configuration)
+Để đổi mật khẩu, chạy khối lệnh dưới đây tại thư mục repo. Thay `hocvien` bằng `superset_service` nếu đổi mật khẩu của Superset, rồi cập nhật **Secure extra** của kết nối **Trino - Iceberg** (Settings → Database Connections) cùng lúc. Sửa luôn biến `TRINO_*_PASSWORD` tương ứng trong `.env` cho khớp. Trino đọc lại tệp theo chu kỳ mặc định 5 giây. Thử bằng phiên đăng nhập mới. [Trino 455 · file.refresh-period](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/password-file.md#password-authenticator-configuration)
 
 ```powershell
 $authFolder = (Resolve-Path 'infrastructure/trino/.auth').Path
@@ -174,11 +161,11 @@ docker run --rm -it --user 1000:1000 --mount $authMount --entrypoint htpasswd ht
 
 `-B` chọn bcrypt và `-C 10` đặt cost 10. Dùng lời nhắc nhập mật khẩu của `htpasswd` để tránh đưa mật khẩu lên dòng lệnh. Tùy chọn `-c` tạo lại tệp và xóa các tài khoản đã lưu. [Apache HTTP Server · htpasswd](https://httpd.apache.org/docs/2.4/programs/htpasswd.html#options)
 
-Khi cần thay chứng chỉ lab, chuyển thư mục `.auth/files/tls` sang một tên dự phòng trong `.auth`, rồi chạy lại bước 1 và `docker compose restart trino`. Nhập CA mới vào Windows và Superset như bước kiểm tra HTTPS. Tệp mật khẩu và khóa nội bộ nằm ngoài thư mục `tls`. [Script tạo tệp](../infrastructure/trino/init-auth.sh) · [Trino 455 · Đặt chứng chỉ trên coordinator](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/tls.md#place-the-certificate-file)
+Khi cần thay chứng chỉ lab, chuyển thư mục `.auth/files/tls` sang một tên dự phòng trong `.auth`, rồi chạy `docker compose up -d --force-recreate trino-auth-init trino`. Nhập CA mới vào Windows và Superset như bước kiểm tra HTTPS. Tệp mật khẩu và khóa nội bộ nằm ngoài thư mục `tls`. [Script tạo tệp](../infrastructure/trino/init-auth.sh) · [Trino 455 · Đặt chứng chỉ trên coordinator](https://github.com/trinodb/trino/blob/455/docs/src/main/sphinx/security/tls.md#place-the-certificate-file)
 
 | Dấu hiệu | Kiểm tra |
 | --- | --- |
-| Trino báo thiếu đường dẫn `.auth/files` hoặc thiếu `TRINO_INTERNAL_SHARED_SECRET` | Chạy bước 1 từ thư mục chứa `docker-compose.yml`. |
+| Trino báo thiếu đường dẫn `.auth/files` hoặc thiếu `shared_secret` | Xem `docker compose logs trino-auth-init`; dòng cuối phải là `Xac thuc Trino da san sang`. |
 | Trino chưa `healthy` | Chạy `docker compose logs --tail 100 trino`. Tìm lỗi đầu tiên về đường dẫn, PEM, shared secret hoặc bộ xác thực. |
 | Trình duyệt báo lỗi chứng chỉ | Kiểm tra CA của lab đã được nhập, thời hạn chứng chỉ và URL đang dùng tên `localhost`. Với Superset, dùng tên `trino` và nhập CA vào **Root certificate**. |
 | `401 Unauthorized` hoặc `Invalid credentials` | Kiểm tra tên tài khoản và mật khẩu. Nếu vừa đổi mật khẩu, chờ vài giây rồi mở kết nối mới. |
