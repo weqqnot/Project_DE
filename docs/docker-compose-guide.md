@@ -38,8 +38,7 @@ File này giải thích ý nghĩa các trường (field) được dùng trong `d
 
 ### 2.1. `oracle-db`
 Database Oracle XE — đóng vai trò hệ nguồn OLTP mẫu để các pipeline ingest (Spark/Airflow) đọc dữ liệu đưa vào lakehouse.
-- Image `lakehouse-oracle-xe:21-slim` build từ `infrastructure/oracle/Dockerfile` (gốc `gvenzl/oracle-xe:21-slim`). Dockerfile chỉ đặt lại quyền setuid cho `oradism`; thiếu quyền này Oracle báo ORA-00800 mỗi lần khởi động.
-- `infrastructure/oracle/startdb/` chạy mỗi lần khởi động để tắt các cảnh báo không áp dụng cho container (`_disable_image_check`, `dispatchers`).
+- Image gốc `gvenzl/oracle-xe:21.3.0-slim`, không tự build. Lý do chọn: `docs/platform/bo-image-da-chot.md` mục 3.1.
 - `stop_grace_period: 60s`: Docker Desktop mặc định chỉ chờ khoảng 3 s rồi kill, Oracle cần thời gian `shutdown immediate`.
 - `healthcheck` dùng chính script `healthcheck.sh` có sẵn trong image `gvenzl/oracle-xe`.
 - Bảng nguồn không tự tạo khi container khởi động: nạp 4 bảng mẫu theo [dung-may-moi.md](dung-may-moi.md) mục 7.1.

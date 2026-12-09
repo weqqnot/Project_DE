@@ -74,7 +74,7 @@ Cột RAM là giới hạn `mem_limit`, không phải mức dùng thật.
 | Câu hỏi | Trả lời ngắn |
 |---|---|
 | Sao Trino phải HTTPS và mật khẩu? | Trino chỉ cho bật đăng nhập bằng mật khẩu khi chạy HTTPS. Không có đăng nhập thì ai vào SQL Lab cũng có toàn quyền, kể cả đọc dữ liệu cá nhân ở Oracle. Tài khoản dịch vụ chỉ được đọc `iceberg` (`infrastructure/trino/etc/rules.json`). |
-| Sao phải tự build image Oracle? | Image gốc thiếu quyền setuid cho `oradism`, nên Oracle báo lỗi ORA-00800 mỗi lần khởi động. Dockerfile chỉ thêm 2 lệnh để sửa đúng chỗ đó. |
+| Sao dùng image Oracle gốc, không tự build? | Oracle chỉ làm nguồn: chỉ cần khởi động, giữ dữ liệu, cho đọc qua 1521. Image tự build trước đây chỉ để tắt cảnh báo log (ORA-00800, ORA-00600), không làm đọc dữ liệu đúng hơn. Các cảnh báo đó nằm trong danh sách chấp nhận. So sánh ứng viên: `bo-image-da-chot.md` mục 3.1. |
 | Sao Spark chỉ chạy một job một lúc? | Worker chỉ có 2 core và 2 GB. Pool `spark` 1 slot cho job xếp hàng thay vì tranh RAM rồi bị kill. |
 | Spark gọi catalog là `lakehouse`, Trino gọi là `iceberg`? | Cùng một danh mục Iceberg REST và cùng bucket. Chỉ là tên đặt trong cấu hình mỗi engine. |
 | Vì sao chọn RAM 12 GB? | Theo máy yếu nhất của nhóm. Chi tiết ở `van-hanh-platform.md` mục 2. |

@@ -261,7 +261,7 @@ Tiêu chí chọn image:
 | `lakehouse-superset:3.1.0` | Hết hỗ trợ | **Giữ** | Nâng lên 4.x/5.x có thể làm hỏng `setup_alerts_reports.py` và `ops_dashboard.py` của DO |
 | `trinodb/trino:455` | Cũ nhưng là image chính thức | Giữ | Hoạt động ổn, đã có TLS, mật khẩu và phân quyền |
 | `postgres:16.16-alpine`, `valkey/valkey:8.1.9-alpine`, `nginx:1.28.3-alpine`, `axllent/mailpit:v1.34.1` | Image chính thức, có cố định phiên bản | Giữ | |
-| `gvenzl/oracle-xe:21-slim` (build thành `lakehouse-oracle-xe:21-slim`, chỉ sửa quyền `oradism`) | Image cộng đồng phổ biến | Giữ | Nguồn dữ liệu của DE |
+| `gvenzl/oracle-xe:21.3.0-slim` (image gốc, không tự build) | Image cộng đồng phổ biến | Giữ | Nguồn dữ liệu của DE |
 | `lakehouse-spark`, `lakehouse-airflow` | Tự build, jar kiểm SHA-256 | Giữ | Xem `bo-image-da-chot.md` |
 
 Nguồn tham khảo:

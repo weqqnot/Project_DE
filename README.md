@@ -99,7 +99,6 @@ project-de/
 │   │   │                     #   alert_smoke_test: thử email cảnh báo
 │   │   ├── plugins/          # dag_common.py (tham số chạy, email cảnh báo), ingest_operator.py
 │   │   └── config/           # render_db_conn.py
-│   ├── oracle/               # Dockerfile Oracle dẫn xuất + startdb/ (cấu hình lúc khởi động)
 │   ├── postgres/init/        # Tạo DB cho Airflow, Superset, Iceberg catalog
 │   ├── minio/                # init-minio.sh: bucket lakehouse, versioning, user ứng dụng
 │   ├── spark/                # Dockerfile (Python 3.12) + conf/spark-defaults.conf (Iceberg, S3, JDBC)

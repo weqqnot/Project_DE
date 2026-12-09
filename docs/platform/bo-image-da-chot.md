@@ -15,7 +15,7 @@
 
 | # | Service | Image | Thay đổi hôm nay | Giấy phép |
 |---|---|---|---|---|
-| 1 | `oracle-db` | `gvenzl/oracle-xe:21-slim` | Giữ | Oracle Free Use (không mã nguồn mở, miễn phí) |
+| 1 | `oracle-db` | `gvenzl/oracle-xe:21.3.0-slim` | Giữ (image gốc) | Oracle Free Use (không mã nguồn mở, miễn phí) |
 | 2 | `minio`, `minio-init` | `bitnamilegacy/minio:2025.4.22-debian-12-r2` | Giữ; thêm user ứng dụng quyền tối thiểu | AGPLv3 |
 | 3 | `postgres`, `pg-backup` | `postgres:16.16-alpine` | Pin từ `16-alpine` | PostgreSQL License |
 | 4 | `iceberg-rest` | `tabulario/iceberg-rest:1.6.0` | Giữ | Apache-2.0 |
@@ -54,19 +54,39 @@
 
 ## 3. Chi tiết từng image
 
-### 3.1. Oracle — `gvenzl/oracle-xe:21-slim`
+### 3.1. Oracle — `gvenzl/oracle-xe:21.3.0-slim` (image gốc, không tự build)
 
-> **Từ 08/12/2026** dự án build image dẫn xuất `lakehouse-oracle-xe:21-slim` ([`infrastructure/oracle/Dockerfile`](../../infrastructure/oracle/Dockerfile)). Image này chỉ thêm một bước: trả `oradism` về quyền chuẩn của bộ cài Oracle (`root:oinstall`, setuid `4750`), kèm `cap_add: SYS_NICE` trong compose. Mục đích là bỏ lỗi `ORA-00800 [Set Priority Failed]` của VKTM/LGWR trong alert log. Ngoài ra, script `infrastructure/oracle/startdb/01-cau-hinh-container.sql` chạy mỗi lần khởi động, bỏ các lỗi image check và cảnh báo shared server. Chi tiết: `docs/platform/nghiem-thu/canh-bao-duoc-chap-nhan.md`.
+Oracle trong dự án **chỉ làm nguồn dữ liệu**: Spark đọc qua JDBC, Trino đọc qua catalog `oracle`, không ai ghi vào. Vì vậy image chỉ cần khởi động ổn định, giữ dữ liệu trong volume và cho đọc qua cổng 1521.
 
-- **Vì sao chọn:** đề bài có nguồn Oracle. Code DE ghi cứng `oracle-db:1521/XEPDB1` (`src/ingestion/bronze_ingestor.py:48`), và volume `oracle_data` đã có dữ liệu nguồn. Image của Gerald Venzl (Oracle) là image Oracle XE phổ biến nhất trên Docker Hub: tự tạo `APP_USER`, có sẵn `healthcheck.sh`, bản `slim` nhỏ hơn bản đầy đủ.
-- **Vì sao không chọn khác:** image chính thức `container-registry.oracle.com` phải đăng nhập và chấp nhận điều khoản, khởi động chậm. `gvenzl/oracle-free:23-slim` (23ai) còn được duy trì, nhưng tên PDB mặc định là `FREEPDB1`: đổi sang sẽ phá code DE và phải nạp lại dữ liệu → để sau hạn nộp.
-- **Công nghệ bên trong:** Oracle Linux 8.10, Oracle Database XE 21c (CDB `XE` + PDB `XEPDB1`), listener TNS.
-- **Giải quyết vấn đề gì:** mô phỏng hệ thống nguồn giao dịch (core/CRM) để luyện ingest JDBC incremental theo `updated_at`.
-- **Thành phần chức năng:** listener (`tnslsnr`), các tiến trình nền `ora_*` (PMON, DBWn, LGWR…), PDB `XEPDB1`, schema ứng dụng `lakehouse`.
-- **Cổng / mạng:** 1521 (SQL*Net), publish `127.0.0.1:1521`; mạng `lakehouse_net`. Được gọi bởi Spark executor (JDBC) và Trino (catalog `oracle`).
-- **Bảo mật / phân quyền:** chạy user `oracle` (54321), không root. Chỉ riêng `oradism` là setuid root, đúng như bản cài Oracle chuẩn sau `root.sh`; nó chỉ dùng để đặt độ ưu tiên tiến trình, trong phạm vi `SYS_NICE` của container. `ORACLE_PASSWORD` cho SYS/SYSTEM, `APP_USER` chỉ sở hữu schema của mình. Qua Trino, catalog `oracle` **chỉ đọc** với mọi user (`rules.json`).
-- **Tài nguyên:** XE tự giới hạn 2 CPU, 2 GB RAM (SGA+PGA), 12 GB dữ liệu người dùng. Đo được ~1.9 GB; `mem_limit` 2.5 GB.
-- **Điểm yếu:** không mã nguồn mở; XE 21c không có bản vá; image build 09/2024. **Giảm thiểu:** chỉ mở `127.0.0.1`, chỉ là dữ liệu giả lập. **Lộ trình:** `gvenzl/oracle-free:23-slim` + PDB `XEPDB1`.
+**Tiêu chí chọn**
+
+1. Đề bài bắt buộc nguồn là Oracle.
+2. Không bắt DE sửa code: `src/ingestion/bronze_ingestor.py:48` và `infrastructure/trino/etc/catalog/oracle.properties` dùng `oracle-db:1521/XEPDB1`.
+3. Driver tương thích: Airflow/Spark dùng `ojdbc11-23.4` (`infrastructure/airflow/Dockerfile`), đọc được Oracle 19c trở lên, gồm XE 21c.
+4. Vừa máy nhóm: `mem_limit` 2,5 GB.
+5. Có sẵn `healthcheck.sh` và tự tạo user ứng dụng (`APP_USER`), để compose ngắn.
+6. Không phải chuyển dữ liệu: volume `oracle_data` đang có dữ liệu nguồn, trên máy DE cũng vậy (phương án C).
+
+**Các ứng viên**
+
+| Image | Còn được vá | Giữ `XEPDB1` | Chuyển dữ liệu | Kết luận |
+|---|---|---|---|---|
+| **`gvenzl/oracle-xe:21.3.0-slim`** | Không (XE 21c là bản XE cuối) | Có sẵn | Không | **Chọn** |
+| `gvenzl/oracle-free:23.26.4-slim` (Oracle AI Database Free) | Có | Có, nhờ `ORACLE_DATABASE=XEPDB1` (image tạo thêm PDB và tạo `APP_USER` trong đó) | Có: volume XE không mở được bằng bản 23, phải `expdp`/`impdp`, cả trên máy DE | Lộ trình sau 12/12 |
+| `container-registry.oracle.com/database/free` (chính hãng) | Có | Không, chỉ có `FREEPDB1` | Có | Loại: không có `APP_USER`/`healthcheck.sh`, compose dài hơn |
+| `gvenzl/oracle-free:*-faststart` | Có | Có | Có | Loại: image lớn hơn chỉ để khởi động nhanh, nguồn ít khi khởi động lại |
+| `gvenzl/oracle-free:*-full` hoặc bản thường | Có | Có | Có | Loại: thêm tính năng (Java, Text…) mà nguồn dữ liệu không dùng |
+
+**Vì sao bỏ image tự build (08/12 → 09/12/2026).** Từ 08/12 dự án từng build `lakehouse-oracle-xe:21-slim`: đặt setuid root cho `oradism`, thêm `cap_add: SYS_NICE` và script `startdb/`. Ba thứ đó **chỉ để tắt cảnh báo trong alert log** (`ORA-00800`, `ORA-00600 [OSDEP_INTERNAL]`, shared server), không làm Oracle đọc dữ liệu đúng hơn. Với một nguồn dữ liệu, chúng thêm phần phải giải thích mà không đem lại gì. Nay dùng image gốc, các cảnh báo đó được ghi vào danh sách chấp nhận (`docs/platform/nghiem-thu/canh-bao-duoc-chap-nhan.md`). Pin `21.3.0-slim` thay vì `21-slim`: cùng một image (ID `ecdf4302ac3d`, build 30/09/2024), nhưng tên gắn với phiên bản.
+
+- **Công nghệ bên trong:** Oracle Linux 8, Oracle Database XE 21c (CDB `XE` + PDB `XEPDB1`), listener TNS.
+- **Giải quyết vấn đề gì:** mô phỏng hệ thống nguồn giao dịch để luyện ingest JDBC tăng dần theo `updated_at`.
+- **Thành phần chức năng:** listener (`tnslsnr`), tiến trình nền `ora_*` (PMON, DBWn, LGWR…), PDB `XEPDB1`, schema ứng dụng `lakehouse` với 4 bảng `CUSTOMERS`, `STORES`, `PRODUCTS`, `SALES`.
+- **Cổng / mạng:** 1521, chỉ publish `127.0.0.1:1521`; mạng `lakehouse_net`.
+- **Bảo mật / phân quyền:** chạy user `oracle`, không root, không thêm capability. `ORACLE_PASSWORD` cho SYS/SYSTEM; `APP_USER` sở hữu schema `lakehouse`. Qua Trino, catalog `oracle` **chỉ đọc** với mọi user và bị chặn hẳn với tài khoản dịch vụ (`rules.json`). Còn lại: user `lakehouse` vẫn có quyền ghi trong schema của mình (image cấp role `RESOURCE`); bước tiếp theo là tài khoản chỉ đọc cho Spark và Trino.
+- **Tài nguyên:** XE tự giới hạn 2 CPU, 2 GB RAM, 12 GB dữ liệu người dùng; `mem_limit` 2,5 GB.
+- **Điểm yếu:** không mã nguồn mở; XE 21c không còn bản vá. **Giảm thiểu:** chỉ mở `127.0.0.1`, dữ liệu giả lập. **Lộ trình:** `gvenzl/oracle-free:23.26.x-slim` + `ORACLE_DATABASE=XEPDB1` sau hạn nộp.
+- **Nguồn:** [README gvenzl/oci-oracle-free](https://github.com/gvenzl/oci-oracle-free/blob/main/README.md), [Oracle Database Free FAQ](https://www.oracle.com/database/free/faq/), [gvenzl/oracle-xe](https://hub.docker.com/r/gvenzl/oracle-xe).
 
 ### 3.2. Object storage — `bitnamilegacy/minio:2025.4.22-debian-12-r2`
 

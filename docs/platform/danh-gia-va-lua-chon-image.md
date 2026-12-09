@@ -108,7 +108,7 @@ Airflow 2.x hết hỗ trợ ngày 22/04/2026. Airflow 3 **phá vỡ tương th�
 
 Oracle không phải mã nguồn mở. Bản miễn phí đang được duy trì là **Oracle Database Free 23ai**, image `gvenzl/oracle-free:23-slim`. Giới hạn giống XE: 2 CPU, 2 GB RAM, 12 GB dữ liệu. Image này còn được duy trì (dòng 23.26.x), cùng tác giả và cùng cách dùng (`APP_USER`, `healthcheck.sh`).
 
-**Ràng buộc tương thích:** code DE ghi cứng `jdbc:oracle:thin:@oracle-db:1521/XEPDB1` (`src/ingestion/bronze_ingestor.py:48`). Muốn đổi mà không sửa code DE, platform phải tạo PDB tên `XEPDB1` bằng biến `ORACLE_DATABASE` của image **[cần kiểm chứng]** và nạp lại dữ liệu nguồn. Rủi ro cao trước hạn nộp → **làm sau 12/12**.
+**Ràng buộc tương thích:** code DE ghi cứng `jdbc:oracle:thin:@oracle-db:1521/XEPDB1` (`src/ingestion/bronze_ingestor.py:48`). Muốn đổi mà không sửa code DE, đặt `ORACLE_DATABASE=XEPDB1`: README của image xác nhận biến này tạo thêm PDB tên đó ở lần khởi động đầu và tạo `APP_USER` trong PDB đó (đã kiểm 09/12/2026; tag `23.26.4` đang được hỗ trợ). Vẫn phải nạp lại dữ liệu nguồn bằng `expdp`/`impdp`. Rủi ro cao trước hạn nộp → **làm sau 12/12**.
 
 ### 2.10. Image tăng cường bảo mật (tùy chọn)
 
@@ -126,7 +126,7 @@ Docker Hardened Images (DHI) miễn phí, mã nguồn mở Apache-2.0 từ 12/20
 | Superset | 3.1.0 (Python 3.9) | Dòng 6.x | Bản vá, Python mới | **Có**: script cảnh báo của DO | Sau 12/12 |
 | Redis | `redis:7-alpine` (RSAL/SSPL) | `valkey/valkey:8.1-alpine` | BSD-3, ACL | Không | Trước 12/12 (rủi ro thấp) |
 | PostgreSQL | `16-alpine` (trôi) | `16.x-alpine` (pin) | Tái lập được | Không | Trước 12/12 |
-| Oracle | XE 21c (không vá) | `gvenzl/oracle-free:23-slim` + PDB `XEPDB1` | Còn duy trì | Không nếu giữ `XEPDB1` | Sau 12/12 |
+| Oracle | XE 21c (không vá) | `gvenzl/oracle-free:23.26.4-slim` + PDB `XEPDB1` | Còn duy trì | Không nếu giữ `XEPDB1` | Sau 12/12 |
 | Mailpit | `latest` | `v1.34.1` | Tái lập được | Không | Trước 12/12 |
 | httpd | `2.4` | `2.4.x` (pin) | Tái lập được | Không | Trước 12/12 |
 
