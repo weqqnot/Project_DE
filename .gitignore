@@ -1,0 +1,38 @@
+# Bien moi truong - chua password/secret thuc te, khong push len git
+.env
+infrastructure/trino/.auth/
+
+# Log runtime cua Airflow (sinh ra khi container chay, khong phai code)
+infrastructure/airflow/logs/*
+!infrastructure/airflow/logs/.gitkeep
+
+
+data/*
+
+# Du lieu GIA sinh boi infrastructure/testdata/sinh_du_lieu_thu.py (chi dung cho stack thu)
+infrastructure/testdata/sinh-ra/
+
+# Ban sao luu Postgres (chua du lieu + hash mat khau), sinh boi service pg-backup
+backups/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+.claude
+
+
+tests/dataops_task2/sql/
+
+src/monitoring/
+
+dashboard.md
+
+# Ban nhap de cuong bao cao (lam rieng, nop bang docx)
+docs/platform/Tài liệu.md
