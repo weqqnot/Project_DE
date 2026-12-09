@@ -78,7 +78,15 @@ Chạy script sau từ thư mục gốc repo:
 
 Script đăng nhập Superset bằng thông tin trong `.env`, tạo/cập nhật connection `airflow_db`, datasets, charts và layout dashboard. Khi hoàn tất, mở URL dashboard được in ở cuối output. Dashboard có tên **“Giám sát vận hành Lakehouse”**.
 
-`draw_dashboard.py` gọi phần tạo dataset/chart ở `monitoring/superset_setup.py`; không cần tự tạo từng chart trong giao diện Superset. Chạy lại script nếu cần đồng bộ cấu hình dashboard từ code.
+`draw_dashboard.py` gọi phần tạo dataset/chart ở `monitoring/superset_dashboard_setup.py`; không cần tự tạo từng chart trong giao diện Superset. Có thể chạy dashboard Ops và DQ từ một điểm setup chung:
+
+```powershell
+python -X utf8 -m monitoring.superset_dashboard_setup ops
+python -X utf8 -m monitoring.superset_dashboard_setup dq
+python -X utf8 -m monitoring.superset_dashboard_setup all
+```
+
+`ops` là mặc định nếu không truyền đối số. Cấu hình riêng vẫn tách theo chức năng: dataset ở `superset_datasets.py`, chart Ops ở `superset_charts.py`, SQL DQ ở `monitoring/sql/dq_dashboard/` và chart DQ ở `dq_dashboard_charts.py`.
 
 ## 6. Cập nhật dữ liệu khi sử dụng
 
