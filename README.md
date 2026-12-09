@@ -86,7 +86,7 @@ Mọi cổng chỉ mở trên `127.0.0.1`. Tài khoản Trino xem ở [hướng 
 │   ├── platform/giai-thich-cau-hinh.md  # Vì sao từng dòng cấu hình có giá trị đó, cách rollback
 │   └── xac-thuc-trino.md       # Tài khoản, HTTPS, phân quyền Trino
 └── infrastructure/
-    ├── airflow/                # Dockerfile (jar Spark có kiểm SHA-256), dags/, plugins/, config/
+    ├── airflow/                # Dockerfile (jar Spark có kiểm SHA-256), config/; dags/, plugins/ để trống (DE/DataOps bổ sung khi gộp)
     ├── spark/                  # Dockerfile (Python 3.12) + conf/spark-defaults.conf (Iceberg, S3, JDBC)
     ├── trino/                  # etc/ (catalog, xác thực mật khẩu, rules.json phân quyền) + init-auth.sh
     ├── superset/               # Dockerfile (driver Trino) + superset_config.py

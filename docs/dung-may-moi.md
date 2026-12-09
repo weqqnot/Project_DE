@@ -535,6 +535,8 @@ docker compose up -d
 
 Hệ thống có sẵn **Mailpit**, một hộp thư giả: mọi email đều hiện tại http://localhost:8025, không gửi ra Internet.
 
+> DAG `alert_smoke_test` nằm ở nhánh DataOps, chỉ có sau khi trưởng nhóm gộp nhánh.
+
 1. Trong Airflow, bật DAG `alert_smoke_test`, rồi bấm **Trigger DAG**. Ô `mode` cho chọn `success`, `failed` hoặc `killed`.
 2. Mở http://localhost:8025. Sẽ thấy thư `[Airflow][SUCCESS] alert_smoke_test` hoặc `[Airflow][FAILED] ...`.
 
