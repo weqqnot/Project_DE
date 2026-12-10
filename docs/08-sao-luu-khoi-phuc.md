@@ -43,7 +43,7 @@ docker compose exec -T postgres psql -U postgres -d iceberg_catalog_lakehouse -c
 docker compose exec -T postgres psql -U postgres -c "DROP DATABASE restore_drill"
 ```
 
-**Đúng khi thấy:** hai bảng đếm (bản khôi phục và DB thật) có đủ namespace `audit`, `bronze`, `silver`, `gold`, `quarantine` với số bảng giống nhau. Diễn tập ngày 06/12/2026 đạt: [platform/bien-ban-dien-tap-khoi-phuc.md](platform/bien-ban-dien-tap-khoi-phuc.md).
+**Đúng khi thấy:** hai bảng đếm (bản khôi phục và DB thật) có đủ namespace `audit`, `bronze`, `silver`, `gold`, `quarantine` với số bảng giống nhau. Diễn tập ngày 06/12/2026 đạt: [biên bản diễn tập (trong file gộp tài liệu cũ, mục 16)](tai-lieu-cu-gop.md#tl-16).
 
 ### 2.3. Khôi phục catalog thật (DB catalog hỏng hoặc bị xoá)
 

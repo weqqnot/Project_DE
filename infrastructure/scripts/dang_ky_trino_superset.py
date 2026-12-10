@@ -1,6 +1,6 @@
 """
 =====================================================================
-ĐĂNG KÝ KẾT NỐI TRINO TRONG SUPERSET (tự động hoá bước 8 của docs/dung-may-moi.md)
+ĐĂNG KÝ KẾT NỐI TRINO TRONG SUPERSET (tự động hoá bước 8 của docs/01-cai-dat.md)
 =====================================================================
 Tạo database "Trino - Iceberg" trong Superset:
   - URI      : trino://superset_service@trino:8443/iceberg   (HTTPS, chỉ đọc iceberg)

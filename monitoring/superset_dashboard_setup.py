@@ -221,7 +221,7 @@ def ensure_trino_database(client: SupersetClient) -> int:
         if name in by_name:
             return by_name[name]
     raise RuntimeError(
-        "Superset chưa có kết nối Trino. Hãy cấu hình kết nối theo docs/xac-thuc-trino.md; "
+        "Superset chưa có kết nối Trino. Hãy cấu hình kết nối theo docs/01-cai-dat.md bước 8; "
         "script này không tạo hoặc lưu thông tin xác thực."
     )
 

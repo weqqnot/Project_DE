@@ -17,7 +17,7 @@
 #
 # /backups được gắn ra thư mục ./backups/postgres trên máy thật,
 # nên vẫn còn kể cả khi chạy `docker compose down -v`.
-# Khôi phục: docs/platform/van-hanh-platform.md mục 5.
+# Khôi phục: docs/08-sao-luu-khoi-phuc.md mục 2.
 # =====================================================================
 
 # Gặp biến chưa khai báo thì dừng ngay (tránh lỗi gõ sai tên biến)

@@ -31,7 +31,7 @@ class SparkJobOperator(SparkSubmitOperator):
     def execute(self, context):
         try:
             # Gọi hàm gốc chưa bọc của lớp cha. Gọi super().execute() thì Airflow 2.9 in cảnh báo
-            # "execute cannot be called outside TaskInstance!" (DO-01, docs/platform/ban-giao/dataops-2026-12-08.md mục 2)
+            # "execute cannot be called outside TaskInstance!" (DO-01, docs/tai-lieu-cu-gop.md mục 12)
             SparkSubmitOperator.execute.__wrapped__(self, context)
         except AirflowException as error:
             exit_code = _exit_code(error)

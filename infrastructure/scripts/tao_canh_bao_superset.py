@@ -3,7 +3,7 @@
 TẠO 3 CẢNH BÁO DỮ LIỆU TRONG SUPERSET (Alerts & Reports)
 =====================================================================
 Pipeline chỉ gửi email khi task Airflow LỖI. 3 cảnh báo này bắt các sự cố mà pipeline vẫn báo
-SUCCESS (xem docs/platform/runbook-xu-ly-lai.md mục 7):
+SUCCESS (xem docs/07-xu-ly-su-co.md mục 4):
 
   1. Tỉ lệ dòng lỗi    : lô Silver có quá nhiều dòng vào quarantine
   2. Độ tươi dữ liệu   : quá 26 giờ không có dòng sales mới từ 1 nguồn
@@ -47,15 +47,15 @@ CANH_BAO = [
     {"file": "01_ty_le_dong_loi.sql",
      "ten": "[DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng",
      "mo_ta": "Lô Silver trong 24h có >= 1000 dòng lỗi, hoặc > 1% với lô >= 1000 dòng. "
-              "Xử lý: docs/platform/runbook-xu-ly-lai.md mục 7.1"},
+              "Xử lý: docs/07-xu-ly-su-co.md mục 4.1"},
     {"file": "02_do_tuoi_du_lieu.sql",
      "ten": "[Freshness] Quá 26 giờ không có dữ liệu sales mới",
      "mo_ta": "Một nguồn (oracle/csv) không có dòng sales mới vào Bronze quá 26 giờ. "
-              "Xử lý: docs/platform/runbook-xu-ly-lai.md mục 7.2"},
+              "Xử lý: docs/07-xu-ly-su-co.md mục 4.2"},
     {"file": "03_khoi_luong_bat_thuong.sql",
      "ten": "[Volume] Khối lượng nạp Bronze bất thường",
      "mo_ta": "Lần nạp Bronze gần nhất < 50% hoặc > 200% trung bình 7 lần trước. "
-              "Xử lý: docs/platform/runbook-xu-ly-lai.md mục 7.3"},
+              "Xử lý: docs/07-xu-ly-su-co.md mục 4.3"},
 ]
 
 LICH_CHAY = "0 8 * * *"              # 08:00 hằng ngày

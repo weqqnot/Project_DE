@@ -16,16 +16,12 @@ spark-worker        8081       8081                  Spark Worker UI -> http://l
 trino               8082       8443                  Trino (HTTPS)   -> https://localhost:8082
 airflow-webserver   8083       8080                  Airflow UI      -> http://localhost:8083
 superset            8088       8088                  Superset UI     -> http://localhost:8088
-mailpit             8025       8025                  Mailpit Web UI (xem mail cảnh báo) -> http://localhost:8025
+mailpit             8025       8025                  Mailpit Web UI  -> http://localhost:8025
 mailpit             1025       1025                  Mailpit SMTP
 
-(*) Postgres ở localhost:5433 (biến POSTGRES_HOST_PORT=5433 trong file .env).
-    Trong container Postgres vẫn chạy cổng 5432, các service khác gọi postgres:5432.
-    Nếu .env không đặt biến này, docker-compose.yml dùng mặc định 5432.
 
-=====================================================================
+
 2. CỔNG CHỈ DÙNG NỘI BỘ (KHÔNG MỞ RA HOST)
-=====================================================================
 Các service gọi nhau qua mạng Docker bằng tên service, máy host không truy cập được.
 
 Service             Cổng nội bộ  Dùng để
@@ -38,7 +34,6 @@ redis (Valkey)      6379         Broker Celery cho Superset Alerts & Reports
 Các service còn lại (minio-init, pg-backup, airflow-init, airflow-scheduler,
 airflow-log-cleanup, superset-init, superset-worker, superset-beat) không mở cổng.
 
-=====================================================================
 3. STACK THỬ (docker-compose.test.yml): cổng host = cổng chính + 10000
 =====================================================================
 Service             Cổng host
