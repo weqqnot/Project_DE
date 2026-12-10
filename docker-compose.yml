@@ -13,6 +13,7 @@ volumes:
   minio_data:
   postgres_data:
   superset_home:
+  mailpit_data: # thư của Mailpit
 
     # Xoay vòng log Docker: mỗi container tối đa 5 file x 10 MB
 x-logging: &default-logging
@@ -552,6 +553,11 @@ services:
     restart: unless-stopped
     environment:
       MP_ALLOWED_HOSTS: localhost:8025 # chặn DNS rebinding cho Web UI
+      MP_DATABASE: /data/mailpit.db    # lưu thư vào volume bên dưới; thiếu biến này Mailpit lưu ở /tmp, tạo lại container là mất
+      MP_MAX_MESSAGES: 5000            # giữ tối đa 5.000 thư, vượt thì xoá thư cũ nhất
+      MP_MAX_AGE: 30d                  # thư quá 30 ngày tự xoá
+    volumes:
+      - mailpit_data:/data             # chỉ mất khi chạy `docker compose down -v`
     networks:
       - lakehouse_net # Airflow gửi mail
       - bi_net # Superset gửi mail

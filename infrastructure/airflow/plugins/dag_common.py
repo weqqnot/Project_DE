@@ -3,7 +3,7 @@
 Airflow tự thêm thư mục plugins/ vào PYTHONPATH, nên DAG import thẳng: from dag_common import ...
 
 Gồm:
-    1. Email báo kết quả DAG                      notify_success / notify_failure
+    1. Email báo lỗi                              notify_task_failure (nội dung thư: alert_email.py)
     2. Cấu hình chung của DAG                     DAG_ARGS
     3. Hàm tạo task cho từng tầng                 bronze_task -> silver_task -> gold_task -> done_task
 
@@ -12,43 +12,23 @@ Ví dụ một DAG:
         bronze_task("customers", "oracle") >> bronze_task("customers", "csv") >> silver_task("customers") >> done_task("customers")
 """
 
-import os
 from datetime import datetime, timedelta
-from html import escape
 
 from airflow.datasets import Dataset
 from airflow.operators.empty import EmptyOperator
-from airflow.utils.email import send_email
 
+from alert_email import notify_task_failure
 from spark_job_operator import SparkJobOperator
 
 SRC = "/opt/airflow/src"  # thư mục src/ mount vào container (docker-compose.yml)
 
 
 # =====================================================================
-# 1. Email báo kết quả DAG
+# 1. Email báo lỗi
 # =====================================================================
-
-def _send_result_email(context, status: str) -> None:
-    """Gửi email tới AIRFLOW_ALERT_EMAIL_TO (.env). Mặc định SMTP là Mailpit: http://localhost:8025."""
-    run = context["dag_run"]
-    send_email(
-        to=[os.environ["AIRFLOW_ALERT_EMAIL_TO"]],
-        subject=f"[Airflow][{status}] {run.dag_id}",
-        html_content=(
-            f"<p>DAG: {escape(run.dag_id)}</p>"
-            f"<p>Status: {status}</p>"
-            f"<p>Run ID: {escape(run.run_id)}</p>"
-        ),
-    )
-
-
-def notify_success(context) -> None:
-    _send_result_email(context, "SUCCESS")
-
-
-def notify_failure(context) -> None:
-    _send_result_email(context, "FAILED")
+# Mỗi task hỏng hẳn (hết lượt thử lại, hoặc lỗi DQ) gửi 1 thư chi tiết: loại lỗi, người phụ trách,
+# trạng thái dữ liệu, link log (gắn vào default_args bên dưới).
+# Thư thành công / thư dừng chỉ do full_pipeline_DAG gửi (full_pipeline_dag.py), DAG con không gửi.
 
 
 # =====================================================================
@@ -65,9 +45,8 @@ DAG_ARGS = {
         "retries": 1,  # chỉ cho lỗi tạm thời; lỗi DQ không thử lại (spark_job_operator.py)
         "retry_delay": timedelta(minutes=5),
         "execution_timeout": timedelta(hours=3),
+        "on_failure_callback": notify_task_failure,  # chỉ gọi khi task hỏng hẳn, không gọi ở lần thử lại
     },
-    "on_success_callback": notify_success,
-    "on_failure_callback": notify_failure,
 }
 
 # Truyền vào mọi job spark-submit để ghi nhật ký audit.etl_run_log (xem src/common/run_audit.py)

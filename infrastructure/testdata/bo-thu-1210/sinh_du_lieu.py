@@ -845,7 +845,7 @@ CSV `data/sales/2026-12-11.csv`: {fmt(len(sales))} dòng (đơn 81.100.001+). Or
 | 1. Tỉ lệ dòng lỗi | **KÊU**: lô Silver sales đọc {fmt(total_read)} dòng, lỗi {fmt(total_rejected)} ({100 * total_rejected / total_read:.0f}%) ≥ 1.000 dòng. customers / products / stores lỗi ít, lô < 1.000 dòng → `vi_pham = false` |
 | 2. Độ tươi dữ liệu | Không kêu (sales cả 2 nguồn vừa có dòng mới) |
 | 3. Khối lượng bất thường | **Tuỳ lịch sử `etl_run_log`**: nếu Bronze sales của một nguồn đã có ≥ 3 lần nạp thường trước đó (audit được giữ lại khi reset lakehouse, gồm cả các lần 557 nghìn / 442 nghìn dòng) thì lô {fmt(len(sales))} / {fmt(len(ora_sales))} dòng < 50% trung bình → **KÊU**; chưa đủ 3 lần thì không kêu. Chạy SQL `03_khoi_luong_bat_thuong.sql` trước khi nạp để biết trước |
-| Email Airflow | `[Airflow][SUCCESS]` cho full_pipeline_DAG và 3 DAG con; **không** có email FAILED |
+| Email Airflow | Đúng 1 thư `[Lakehouse][SUCCESS] full_pipeline_DAG` (DAG con không gửi thư thành công); **không** có thư lỗi |
 | `dq_check_results` | Mọi kiểm tra cả bảng (DQ-06/07/08) PASS: dòng lỗi đã bị tách trước khi ghi |
 """
 
@@ -876,7 +876,7 @@ File `data/sales/2026-12-12.csv`: {len(sales)} dòng hợp lệ nhưng **thiếu
 | Các task Bronze khác | Oracle 4 bảng: Skipped (không có dữ liệu mới); CSV customers / products / stores: Skipped |
 | `bronze` › `done` | upstream_failed → DAG `bronze` **failed** |
 | `full_pipeline_DAG` | `run_bronze` failed → `run_silver`, `run_gold` **upstream_failed**: Silver / Gold không chạy |
-| Email | `[Airflow][FAILED] bronze` và `[Airflow][FAILED] full_pipeline_DAG` trong Mailpit (http://localhost:8025) |
+| Email | 2 thư trong Mailpit (http://localhost:8025): `[Lakehouse][LỖI KỸ THUẬT] bronze › csv.sales: lakehouse.bronze.sales (nguồn csv)` (lần thử 2/2, Owner Data Engineer - Ingestion, link log của task) và `[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze` (tầng không chạy: silver, gold). Lần thử 1 không gửi thư |
 | `audit.etl_run_log` | 2 dòng `target_table = 'lakehouse.bronze.sales'`, `source_system = 'csv'`, `status = 'FAILED'` (try 1 và 2), `error_message` nhắc cột quantity |
 | Bronze sales | **Không thêm dòng nào**, mốc CSV giữ ở 2026-12-11 |
 

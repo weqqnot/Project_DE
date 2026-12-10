@@ -36,26 +36,70 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from html import escape
 from pathlib import Path
 
 THU_MUC_SQL = Path(__file__).resolve().parents[1] / "superset" / "canh_bao"
 
 # ---------------------------------------------------------------
-# 3 cảnh báo. ten = tên alert; dataset / chart lấy tên theo file SQL.
+# 3 cảnh báo. ten = tên alert (= tiêu đề email "[Report] <ten>"); dataset / chart lấy tên theo file SQL.
+# Đổi ten thì --tao-lai không tìm thấy alert cũ để xoá: xoá tay alert cũ trong Superset trước.
+#
+# Các trường còn lại ghép thành phần mô tả ở đầu email (xem mo_ta_html), ngay trên bảng chi tiết:
+#   muc_do     : HIGH = dữ liệu báo cáo sai / trễ; MEDIUM = có thể hợp lệ, cần xác nhận
+#   khoang     : dữ liệu được xét (Evaluation Window)
+#   nguong     : điều kiện vi phạm (Threshold)
+#   gia_tri    : cột nào trong bảng chi tiết là giá trị thực tế (Actual Value)
+#   owner / phoi_hop : người xử lý / người phối hợp; người điều phối chung = NGUOI_DIEU_PHOI
+#   viec_can_lam     : các bước xử lý (Recommended Actions)
 # ---------------------------------------------------------------
+NGUOI_DIEU_PHOI = "Data Engineering Lead"
+
 CANH_BAO = [
     {"file": "01_ty_le_dong_loi.sql",
      "ten": "[DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng",
-     "mo_ta": "Lô Silver trong 24h có >= 1000 dòng lỗi, hoặc > 1% với lô >= 1000 dòng. "
-              "Xử lý: docs/07-xu-ly-su-co.md mục 4.1"},
+     "muc_do": "HIGH",
+     "khoang": "Các lô Silver chạy thành công trong 24 giờ trước lúc kiểm tra",
+     "nguong": "1 lô có >= 1.000 dòng lỗi, HOẶC lô đọc >= 1.000 dòng và tỉ lệ lỗi > 1%",
+     "gia_tri": "Bảng bên dưới, các dòng vi_pham = True: so_dong_loi, ty_le_loi_pct, ma_loi",
+     "owner": "Data Engineer - Silver",
+     "phoi_hop": "Data Owner / Source Owner",
+     "viec_can_lam": [
+         "Xem mã lỗi nhiều nhất của lô: SELECT _error_code, count(*) FROM iceberg.quarantine.silver_rejects "
+         "WHERE _batch_code = '<lo_chay>' GROUP BY 1 ORDER BY 2 DESC",
+         "Lỗi do nguồn (thiếu giá trị, sai kiểu, mã khách / sản phẩm / cửa hàng không tồn tại): báo Source Owner sửa hoặc gửi lại. "
+         "Lỗi do logic biến đổi: báo Data Engineer sửa code.",
+         "Dòng đạt của lô đã vào Silver / Gold; dòng lỗi nằm ở quarantine. Xử lý lại: docs/07-xu-ly-su-co.md mục 4.1",
+     ]},
     {"file": "02_do_tuoi_du_lieu.sql",
      "ten": "[Freshness] Quá 26 giờ không có dữ liệu sales mới",
-     "mo_ta": "Một nguồn (oracle/csv) không có dòng sales mới vào Bronze quá 26 giờ. "
-              "Xử lý: docs/07-xu-ly-su-co.md mục 4.2"},
+     "muc_do": "HIGH",
+     "khoang": "Lần nạp Bronze sales gần nhất có ghi dòng mới, theo từng nguồn (oracle, csv)",
+     "nguong": "Quá 26 giờ không có dòng mới (lịch chạy hằng ngày + 2 giờ dư)",
+     "gia_tri": "Bảng bên dưới, các dòng vi_pham = True: so_gio_khong_co_dong_moi, lan_cuoi_co_dong_moi",
+     "owner": "Data Engineer - Ingestion",
+     "phoi_hop": "Source Owner (Oracle DBA, bên gửi file CSV) / DataOps",
+     "viec_can_lam": [
+         "Airflow: full_pipeline_DAG hôm nay có chạy không, có bị pause không.",
+         "Có chạy mà task bronze sales Skipped: nguồn không có dữ liệu mới, hỏi Source Owner "
+         "(Oracle: max(updated_at) của SALES; CSV: có file data/sales/<ngày>.csv chưa).",
+         "Báo người dùng báo cáo là dữ liệu đang trễ. Hướng dẫn: docs/07-xu-ly-su-co.md mục 4.2",
+     ]},
     {"file": "03_khoi_luong_bat_thuong.sql",
      "ten": "[Volume] Khối lượng nạp Bronze bất thường",
-     "mo_ta": "Lần nạp Bronze gần nhất < 50% hoặc > 200% trung bình 7 lần trước. "
-              "Xử lý: docs/07-xu-ly-su-co.md mục 4.3"},
+     "muc_do": "MEDIUM (có thể hợp lệ: khuyến mãi, ngày lễ)",
+     "khoang": "Lần nạp Bronze gần nhất trong 24 giờ của mỗi bảng x nguồn, so với trung bình tối đa 7 lần nạp trước "
+               "(bỏ lần xử lý lại và lần 0 dòng; cần ít nhất 3 lần trước)",
+     "nguong": "Lần này < 50% hoặc > 200% trung bình các lần trước",
+     "gia_tri": "Bảng bên dưới, các dòng vi_pham = True: lan_nay, tb_cac_lan_truoc, lan_nay_so_voi_tb_pct",
+     "owner": "Data Engineer - Ingestion",
+     "phoi_hop": "Source Owner / Data Owner",
+     "viec_can_lam": [
+         "Hỏi Source Owner lượng dữ liệu lần này có đúng không (khuyến mãi, ngày lễ, gửi thiếu, gửi trùng).",
+         "Gửi trùng: Silver đã khử trùng theo khoá; kiểm tra Gold không bị tăng gấp đôi.",
+         "Gửi thiếu: chờ nguồn gửi bù rồi xử lý lại khoảng ngày (from_date / to_date). "
+         "Hướng dẫn: docs/07-xu-ly-su-co.md mục 4.3",
+     ]},
 ]
 
 LICH_CHAY = "0 8 * * *"              # 08:00 hằng ngày
@@ -73,6 +117,28 @@ def doc_env(duong_dan):
                 ten, gia_tri = dong.split("=", 1)
                 bien[ten.strip()] = gia_tri.strip().strip('"').strip("'")
     return bien
+
+
+def mo_ta_html(canh_bao):
+    """Mô tả của alert, Superset đặt ở đầu email (trên bảng chi tiết).
+
+    Superset 3.1 lọc HTML của mô tả: chỉ giữ table / tr / td, b, br, ol / li, code... (không giữ style),
+    nên dùng bảng 2 cột + danh sách đánh số. Giờ phát hiện = giờ gửi thư (lịch LICH_CHAY).
+    Vd dòng đầu: <tr><td><b>Mức độ</b></td><td>HIGH</td></tr>
+    """
+    dong = [
+        ("Mức độ", canh_bao["muc_do"]),
+        ("Kiểm tra lúc", f"08:00 hằng ngày ({MUI_GIO}), sau lượt pipeline 07:00; giờ phát hiện = giờ gửi thư này"),
+        ("Khoảng đánh giá", canh_bao["khoang"]),
+        ("Ngưỡng", canh_bao["nguong"]),
+        ("Giá trị thực tế", canh_bao["gia_tri"]),
+        ("Owner", canh_bao["owner"]),
+        ("Người phối hợp", canh_bao["phoi_hop"]),
+        ("Người điều phối", NGUOI_DIEU_PHOI),
+    ]
+    bang = "".join(f"<tr><td><b>{escape(k)}</b></td><td>{escape(v)}</td></tr>" for k, v in dong)
+    viec = "".join(f"<li>{escape(v)}</li>" for v in canh_bao["viec_can_lam"])
+    return f"<table>{bang}</table><p><b>Việc cần làm</b></p><ol>{viec}</ol>"
 
 
 def doc_sql(ten_file):
@@ -172,7 +238,7 @@ def tao_alert(ss, id_db, id_chart, canh_bao, sql, email):
     id_alert = ss.tao("/api/v1/report/", {
         "type": "Alert",
         "name": canh_bao["ten"],
-        "description": canh_bao["mo_ta"],
+        "description": mo_ta_html(canh_bao),
         "active": True,
         "crontab": LICH_CHAY,
         "timezone": MUI_GIO,

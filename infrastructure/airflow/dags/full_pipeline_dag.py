@@ -34,10 +34,13 @@ from airflow.models.param import Param
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 
+from alert_email import notify_dag_failure, notify_dag_success
 from dag_common import DAG_ARGS
 
 # Master DAG không retry bước Trigger (retry lỗi tạm thời đã nằm ở từng task trong DAG con)
 TRIGGER_COMMON_ARGS = {
+    # Task trong DAG con đã gửi thư lỗi chi tiết; Master chỉ gửi 1 thư [DỪNG] ở cấp DAG (bên dưới)
+    "on_failure_callback": None,
     "wait_for_completion": True,
     "poke_interval": 15,
     "allowed_states": ["success"],
@@ -66,6 +69,9 @@ with DAG(
         "to_date": Param(None, type=["null", "string"], format="date",
                          title="Xử lý lại đến ngày", description="Phải <= ngày đã nạp gần nhất"),
     },
+    # Email (alert_email.py): thành công -> DAG, Status, Run ID, Batch; dừng -> tầng dừng + người phụ trách
+    on_success_callback=notify_dag_success,
+    on_failure_callback=notify_dag_failure,
     **DAG_ARGS,
 ):
     run_bronze = TriggerDagRunOperator(
