@@ -53,6 +53,9 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/01-cai-dat.md buoc 4)}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
+    # Địa chỉ Airflow nhìn từ máy host (cổng 8083, xem airflow-webserver.ports): dùng để tạo link trong email.
+    # Thiếu dòng này Airflow lấy mặc định localhost:8080 = giao diện Spark Master -> link log trong email mở nhầm trang
+    AIRFLOW__WEBSERVER__BASE_URL: http://localhost:8083
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     PYTHONPATH: /opt/airflow/src
     # Email cảnh báo: mặc định Mailpit; SMTP thật đặt qua các biến AIRFLOW_ALERT_SMTP_* trong .env
