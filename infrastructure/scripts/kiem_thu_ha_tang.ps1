@@ -193,6 +193,7 @@ function Trino-Sql($taiKhoan, $matKhau, $sql) {
 # Đoạn lệnh mc đặt alias root (dùng lại ở nhiều ca)
 $MC_ROOT = 'mc --config-dir /tmp/mc-kt alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null'
 $MC = 'mc --config-dir /tmp/mc-kt'
+$TIEU_DE_KN10 = "KIEM THU KN-10 $nhanGio"   # VH-06 kiểm thư này còn trong Mailpit sau khi khởi động lại
 
 function Lay-TrangThaiCompose {
     $kq = Docker @("compose", "ps", "-a", "--format", "json")
@@ -775,7 +776,7 @@ Chay-Ca -Ma "KN-10" -Nhom "Kết nối & luồng dữ liệu" -Ten "Airflow gử
     -MucDich "Đường cảnh báo DAG: airflow.utils.email.send_email -> SMTP mailpit:1025 (cấu hình mặc định của compose)" `
     -Lenh "python trong airflow-scheduler, ép SMTP mặc định (mailpit:1025, không TLS) cho riêng tiến trình thử: send_email(...); GET http://localhost:8025/api/v1/messages" `
     -MongDoi "Mailpit có thư đúng tiêu đề; ghi lại SMTP đang cấu hình thật trong .env" -Kiem {
-    $tieuDe = "KIEM THU KN-10 $nhanGio"
+    $tieuDe = $TIEU_DE_KN10
     # SMTP thật đang cấu hình (chỉ đọc tên host/conn, không gửi thử ra ngoài)
     $smtpThat = Trong -Container "airflow-scheduler" -Script 'echo "$AIRFLOW__SMTP__SMTP_HOST:$AIRFLOW__SMTP__SMTP_PORT conn=$AIRFLOW__EMAIL__EMAIL_CONN_ID"'
     $py = "import os`nfrom airflow.utils.email import send_email`nsend_email(to=os.environ['AIRFLOW_ALERT_EMAIL_TO'], subject='$tieuDe', html_content='Thu kiem thu ha tang')`nprint('DA_GUI')`n"
@@ -808,6 +809,15 @@ Chay-Ca -Ma "KN-12" -Nhom "Kết nối & luồng dữ liệu" -Ten "Celery worke
     -Lenh "celery -A superset.tasks.celery_app:app inspect ping" -MongDoi "pong từ celery@superset-worker" -Kiem {
     $r = Trong -Container "superset-worker" -Script 'celery -A superset.tasks.celery_app:app inspect ping -d "celery@$HOSTNAME" 2>&1 | tail -n 5' -GioiHanGiay 120
     Kq ($r.Ra -match "pong") (($r.Ra -split "`n" | Where-Object { $_ -match "pong|OK" }) -join "; ") $r.Ra
+}
+
+
+Chay-Ca -Ma "KN-13" -Nhom "Kết nối & luồng dữ liệu" -Ten "Link trong email trỏ đúng giao diện Airflow" `
+    -MucDich "Email cảnh báo (alert_email.py) tạo link log từ webserver.base_url; phải là cổng host 8083 của Airflow, không phải 8080 (Spark)" `
+    -Lenh "airflow config get-value webserver base_url" -MongDoi "http://localhost:8083" -Kiem {
+    $r = Trong -Container "airflow-scheduler" -Script 'airflow config get-value webserver base_url 2>/dev/null'
+    $giaTri = ($r.Ra -split "`n" | Select-Object -Last 1).Trim()
+    Kq ($giaTri -eq "http://localhost:8083") "base_url = $giaTri" $r.Ra
 }
 
 
@@ -908,12 +918,15 @@ if (-not $BoQuaKhoiDongLai) {
     Chay-Ca -Ma "VH-06" -Nhom "Vận hành & khôi phục" -Ten "Bật lại: healthy và dữ liệu còn nguyên" `
         -MucDich "Dữ liệu nằm trên volume, bền qua stop/start; đo thời gian khôi phục dịch vụ" `
         -Lenh "docker compose start; chờ healthy; trino SELECT count(*) FROM iceberg.platform_kiem_thu.t" `
-        -MongDoi "15/15 healthy trong < 15 phút; count = 3" -Kiem {
+        -MongDoi "15/15 healthy trong < 15 phút; count = 3; thư KN-10 vẫn còn trong Mailpit (volume mailpit_data)" -Kiem {
         $bat = Docker @("compose", "start") 900
         $giay = Cho-Healthy 900
         $r = Trino-Sql "hocvien" $MK_HOCVIEN "SELECT count(*) FROM iceberg.platform_kiem_thu.t"
         $dem = $r.Ra.Trim().Trim('"')
-        Kq (($giay -ge 0) -and ($dem -eq "3")) "Healthy sau $giay s (start: mã $($bat.Ma)); count = $dem" ("--- start ---`n$($bat.Ra)`n--- trino ---`n$($r.Ra)")
+        # Mailpit lưu thư vào volume mailpit_data: thư KN-10 phải còn sau stop/start
+        $hop = Invoke-RestMethod -Uri "http://localhost:8025/api/v1/messages?limit=200"
+        $conThu = @($hop.messages | Where-Object { $_.Subject -eq $TIEU_DE_KN10 }).Count
+        Kq (($giay -ge 0) -and ($dem -eq "3") -and ($conThu -ge 1)) "Healthy sau $giay s (start: mã $($bat.Ma)); count = $dem; thư KN-10 còn trong Mailpit: $conThu" ("--- start ---`n$($bat.Ra)`n--- trino ---`n$($r.Ra)`n--- mailpit ---`ntong thu: $($hop.total), thu KN-10: $conThu")
     }
 }
 
