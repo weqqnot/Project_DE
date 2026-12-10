@@ -374,7 +374,7 @@ services:
     container_name: airflow-webserver
     mem_limit: 1536m
     restart: unless-stopped
-    stop_grace_period: 30s
+    stop_grace_period: 60s # gunicorn đóng worker mất ~26 giây; 30 giây không đủ (kiểm thử VH-05)
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -396,7 +396,7 @@ services:
     container_name: airflow-scheduler
     mem_limit: 3g
     restart: unless-stopped
-    stop_grace_period: 30s
+    stop_grace_period: 60s # LocalExecutor chờ task đang chạy xong rồi mới thoát (kiểm thử VH-05)
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -528,6 +528,10 @@ services:
     container_name: superset-beat
     mem_limit: 512m
     restart: unless-stopped
+    # celery beat chạy thẳng ở PID 1 thì bỏ qua SIGTERM và bị giết (kiểm thử VH-05);
+    # init: true đặt tini ở PID 1 để chuyển tín hiệu cho celery beat tự tắt
+    init: true
+    stop_grace_period: 30s
     depends_on:
       superset-init:
         condition: service_completed_successfully

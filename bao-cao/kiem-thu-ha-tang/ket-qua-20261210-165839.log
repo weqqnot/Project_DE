@@ -1,0 +1,861 @@
+﻿THONG TIN MOI TRUONG
+{
+    "thoi_diem_bat_dau":  "2026-12-10 16:58:39 (gio may, UTC+7)",
+    "may":  "ASUS",
+    "he_dieu_hanh":  "Microsoft Windows 11 Home Single Language",
+    "docker_server":  "29.7.2",
+    "docker_compose":  "5.4.0",
+    "docker_ram_gb":  11.7,
+    "docker_cpu":  "8",
+    "git_nhanh":  "ngntrongnam",
+    "git_commit":  "1b80d3b ha-tang: bộ kiểm thử hạ tầng 44 ca và biên bản thực nghiệm",
+    "compose_project":  "projectde_clone_20261127",
+    "giay_cho_healthy_luc_dau":  54
+}
+===== HT-01 | File compose hợp lệ | DAT | 0.2s
+Lenh: docker compose config --quiet
+Mong doi: Mã thoát 0, không in lỗi
+Thuc te: Mã thoát 0
+--- dau ra ---
+
+
+===== HT-02 | 15 service chạy dài đều healthy | DAT | 0s
+Lenh: docker compose ps -a --format json
+Mong doi: 15/15 service chạy dài: State=running, Health=healthy
+Thuc te: 15/15 healthy; chờ lúc đầu 54 s 
+--- dau ra ---
+airflow-init         exited              exit=0
+airflow-log-cleanup  exited              exit=0
+airflow-scheduler    running  healthy    exit=0
+airflow-webserver    running  healthy    exit=0
+iceberg-rest         running  healthy    exit=0
+mailpit              running  healthy    exit=0
+minio                running  healthy    exit=0
+minio-init           exited              exit=0
+oracle-db            running  healthy    exit=0
+pg-backup            running  healthy    exit=0
+postgres             running  healthy    exit=0
+redis                running  healthy    exit=0
+spark-master         running  healthy    exit=0
+spark-worker         running  healthy    exit=0
+superset             running  healthy    exit=0
+superset-beat        running  healthy    exit=0
+superset-init        exited              exit=0
+superset-worker      running  healthy    exit=0
+trino                running  healthy    exit=0
+
+===== HT-03 | Service chạy 1 lần thoát mã 0 | DAT | 0s
+Lenh: docker compose ps -a --format json (State, ExitCode)
+Mong doi: 4/4: State=exited, ExitCode=0
+Thuc te: 4/4 thoát mã 0 
+--- dau ra ---
+airflow-init         exited              exit=0
+airflow-log-cleanup  exited              exit=0
+airflow-scheduler    running  healthy    exit=0
+airflow-webserver    running  healthy    exit=0
+iceberg-rest         running  healthy    exit=0
+mailpit              running  healthy    exit=0
+minio                running  healthy    exit=0
+minio-init           exited              exit=0
+oracle-db            running  healthy    exit=0
+pg-backup            running  healthy    exit=0
+postgres             running  healthy    exit=0
+redis                running  healthy    exit=0
+spark-master         running  healthy    exit=0
+spark-worker         running  healthy    exit=0
+superset             running  healthy    exit=0
+superset-beat        running  healthy    exit=0
+superset-init        exited              exit=0
+superset-worker      running  healthy    exit=0
+trino                running  healthy    exit=0
+
+===== HT-04 | Cổng chỉ mở trên 127.0.0.1 | DAT | 0s
+Lenh: docker compose ps --format json (Publishers.URL)
+Mong doi: Mọi cổng publish có URL = 127.0.0.1
+Thuc te: 11 cổng publish, 0 cổng sai 
+--- dau ra ---
+airflow-webserver: 127.0.0.1:8083->8080
+mailpit: 127.0.0.1:1025->1025
+mailpit: 127.0.0.1:8025->8025
+minio: 127.0.0.1:9000->9000
+minio: 127.0.0.1:9001->9001
+oracle-db: 127.0.0.1:1521->1521
+postgres: 127.0.0.1:5433->5432
+spark-master: 127.0.0.1:8080->8080
+spark-worker: 127.0.0.1:8081->8081
+superset: 127.0.0.1:8088->8088
+trino: 127.0.0.1:8082->8443
+
+===== HT-05 | Container nào cũng có giới hạn RAM | DAT | 0s
+Lenh: docker inspect --format '{{.HostConfig.Memory}}' <container>
+Mong doi: Memory > 0 với mọi container
+Thuc te: 19/19 có mem_limit; tổng trần 22.1 GB 
+--- dau ra ---
+airflow-init             1536 MB
+airflow-log-cleanup        64 MB
+airflow-scheduler        3072 MB
+airflow-webserver        1536 MB
+iceberg-rest              640 MB
+mailpit                   128 MB
+minio                    1024 MB
+minio-init                256 MB
+oracle-db                2560 MB
+pg-backup                 256 MB
+postgres                 1024 MB
+redis                     256 MB
+spark-master              512 MB
+spark-worker             3584 MB
+superset                 1536 MB
+superset-beat             512 MB
+superset-init            1536 MB
+superset-worker          1024 MB
+trino                    1536 MB
+
+===== HT-06 | Xoay vòng log Docker | DAT | 0s
+Lenh: docker inspect --format '{{.HostConfig.LogConfig}}' <container>
+Mong doi: json-file, max-size=10m, max-file=5 với mọi container
+Thuc te: 19/19 đúng cấu hình 
+--- dau ra ---
+/airflow-init|1610612736|json-file|10m|5|no|lakehouse-airflow:2.9.3
+/airflow-log-cleanup|67108864|json-file|10m|5|no|lakehouse-airflow:2.9.3
+/airflow-scheduler|3221225472|json-file|10m|5|unless-stopped|lakehouse-airflow:2.9.3
+/airflow-webserver|1610612736|json-file|10m|5|unless-stopped|lakehouse-airflow:2.9.3
+/iceberg-rest|671088640|json-file|10m|5|unless-stopped|tabulario/iceberg-rest:1.6.0
+/mailpit|134217728|json-file|10m|5|unless-stopped|axllent/mailpit:v1.34.1
+/minio|1073741824|json-file|10m|5|unless-stopped|bitnamilegacy/minio:2025.4.22-debian-12-r2
+/minio-init|268435456|json-file|10m|5|no|bitnamilegacy/minio:2025.4.22-debian-12-r2
+/oracle-db|2684354560|json-file|10m|5|unless-stopped|gvenzl/oracle-xe:21-slim
+/pg-backup|268435456|json-file|10m|5|unless-stopped|postgres:16.16-alpine
+/postgres|1073741824|json-file|10m|5|unless-stopped|postgres:16.16-alpine
+/redis|268435456|json-file|10m|5|unless-stopped|valkey/valkey:8.1.9-alpine
+/spark-master|536870912|json-file|10m|5|unless-stopped|lakehouse-spark:3.5.5
+/spark-worker|3758096384|json-file|10m|5|unless-stopped|lakehouse-spark:3.5.5
+/superset|1610612736|json-file|10m|5|unless-stopped|lakehouse-superset:3.1.0
+/superset-beat|536870912|json-file|10m|5|unless-stopped|lakehouse-superset:3.1.0
+/superset-init|1610612736|json-file|10m|5|no|lakehouse-superset:3.1.0
+/superset-worker|1073741824|json-file|10m|5|unless-stopped|lakehouse-superset:3.1.0
+/trino|1610612736|json-file|10m|5|unless-stopped|trinodb/trino:455
+
+===== HT-07 | Tự khởi động lại khi lỗi | DAT | 0s
+Lenh: docker inspect --format '{{.HostConfig.RestartPolicy.Name}}'
+Mong doi: unless-stopped với 15 service chạy dài
+Thuc te: 15/15 unless-stopped 
+--- dau ra ---
+/airflow-init|1610612736|json-file|10m|5|no|lakehouse-airflow:2.9.3
+/airflow-log-cleanup|67108864|json-file|10m|5|no|lakehouse-airflow:2.9.3
+/airflow-scheduler|3221225472|json-file|10m|5|unless-stopped|lakehouse-airflow:2.9.3
+/airflow-webserver|1610612736|json-file|10m|5|unless-stopped|lakehouse-airflow:2.9.3
+/iceberg-rest|671088640|json-file|10m|5|unless-stopped|tabulario/iceberg-rest:1.6.0
+/mailpit|134217728|json-file|10m|5|unless-stopped|axllent/mailpit:v1.34.1
+/minio|1073741824|json-file|10m|5|unless-stopped|bitnamilegacy/minio:2025.4.22-debian-12-r2
+/minio-init|268435456|json-file|10m|5|no|bitnamilegacy/minio:2025.4.22-debian-12-r2
+/oracle-db|2684354560|json-file|10m|5|unless-stopped|gvenzl/oracle-xe:21-slim
+/pg-backup|268435456|json-file|10m|5|unless-stopped|postgres:16.16-alpine
+/postgres|1073741824|json-file|10m|5|unless-stopped|postgres:16.16-alpine
+/redis|268435456|json-file|10m|5|unless-stopped|valkey/valkey:8.1.9-alpine
+/spark-master|536870912|json-file|10m|5|unless-stopped|lakehouse-spark:3.5.5
+/spark-worker|3758096384|json-file|10m|5|unless-stopped|lakehouse-spark:3.5.5
+/superset|1610612736|json-file|10m|5|unless-stopped|lakehouse-superset:3.1.0
+/superset-beat|536870912|json-file|10m|5|unless-stopped|lakehouse-superset:3.1.0
+/superset-init|1610612736|json-file|10m|5|no|lakehouse-superset:3.1.0
+/superset-worker|1073741824|json-file|10m|5|unless-stopped|lakehouse-superset:3.1.0
+/trino|1610612736|json-file|10m|5|unless-stopped|trinodb/trino:455
+
+===== HT-08 | Image ghim phiên bản | DAT | 0.3s
+Lenh: docker compose config --images
+Mong doi: Mọi image có tag cụ thể, không có ':latest'
+Thuc te: 10 image, 0 không ghim 
+--- dau ra ---
+axllent/mailpit:v1.34.1
+bitnamilegacy/minio:2025.4.22-debian-12-r2
+gvenzl/oracle-xe:21-slim
+lakehouse-airflow:2.9.3
+lakehouse-spark:3.5.5
+lakehouse-superset:3.1.0
+postgres:16.16-alpine
+tabulario/iceberg-rest:1.6.0
+trinodb/trino:455
+valkey/valkey:8.1.9-alpine
+
+===== HT-09 | Docker được cấp đủ RAM | DAT | 0s
+Lenh: docker info --format '{{.MemTotal}} {{.NCPU}}'
+Mong doi: MemTotal ≥ 7,5 GB
+Thuc te: 11.7 GB RAM, 8 CPU
+--- dau ra ---
+
+
+===== MN-01 | Superset (bi_net) không chạm được lớp dữ liệu | DAT | 20s
+Lenh: docker exec superset python: socket.create_connection(host, port)
+Mong doi: iceberg-rest:8181, minio:9000, oracle-db:1521, spark-master:7077 đều DONG
+Thuc te: 4/4 đích bị chặn
+--- dau ra ---
+iceberg-rest:8181 DONG (gaierror: [Errno -2] Name or service not known)
+minio:9000 DONG (gaierror: [Errno -2] Name or service not known)
+oracle-db:1521 DONG (gaierror: [Errno -2] Name or service not known)
+spark-master:7077 DONG (gaierror: [Errno -2] Name or service not known)
+
+===== MN-02 | Superset tới được đúng các service cần | DAT | 0.2s
+Lenh: docker exec superset python: socket.create_connection(host, port)
+Mong doi: trino:8443, postgres:5432, redis:6379, mailpit:1025 đều MO
+Thuc te: 4/4 đích mở
+--- dau ra ---
+trino:8443 MO
+postgres:5432 MO
+redis:6379 MO
+mailpit:1025 MO
+
+===== MN-03 | Cổng không có xác thực không mở ra máy host | DAT | 4.2s
+Lenh: TcpClient.Connect(127.0.0.1, 7077 / 8181) từ máy host
+Mong doi: Cả 2 cổng từ chối kết nối
+Thuc te: 2/2 cổng đóng
+--- dau ra ---
+127.0.0.1:7077 DONG (One or more errors occurred.)
+127.0.0.1:8181 DONG (One or more errors occurred.)
+
+===== BM-01 | Trino từ chối truy vấn qua HTTP | DAT | 0.2s
+Lenh: curl -u hocvien:<đúng mật khẩu> -X POST http://trino:8080/v1/statement -d 'SELECT 1'
+Mong doi: HTTP khác 200 (bị từ chối) dù mật khẩu đúng
+Thuc te: HTTP 403
+--- dau ra ---
+403
+Error 403 Forbidden: Authentication over HTTP is not enabled
+
+===== BM-02 | Sai mật khẩu bị từ chối | DAT | 0.6s
+Lenh: curl --cacert ca.crt -u hocvien:sai-mat-khau https://trino:8443/v1/statement
+Mong doi: HTTP 401
+Thuc te: HTTP 401
+--- dau ra ---
+401
+
+===== BM-03 | Không tin CA thì không kết nối | DAT | 0.2s
+Lenh: curl https://trino:8443/v1/info (không --cacert)
+Mong doi: curl lỗi 60 (không xác minh được chứng chỉ)
+Thuc te: EXIT=60; curl: (60) SSL certificate problem: unable to get local issuer certificate
+--- dau ra ---
+EXIT=60
+curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the web page mentioned above.
+
+===== BM-04 | Đúng mật khẩu + CA thì truy vấn được | DAT | 2.6s
+Lenh: trino --server https://localhost:8443 --truststore-path ca.crt --user hocvien --password --execute 'SHOW CATALOGS'
+Mong doi: Thấy catalog iceberg, oracle, system
+Thuc te: Catalog: iceberg, oracle, system
+--- dau ra ---
+iceberg
+oracle
+system
+
+===== BM-05 | airflow_service không đọc được Oracle | DAT | 1.9s
+Lenh: trino --user airflow_service --execute 'SHOW SCHEMAS FROM oracle'
+Mong doi: Access Denied / catalog không tồn tại với user này
+Thuc te: Query 20261210_100008_00003_ygqc3 failed: Access Denied: Cannot access catalog oracle
+--- dau ra ---
+Query 20261210_100008_00003_ygqc3 failed: Access Denied: Cannot access catalog oracle
+
+===== BM-06 | airflow_service không ghi được iceberg | DAT | 2.3s
+Lenh: trino --user airflow_service --execute 'CREATE SCHEMA iceberg.kiem_thu_bm06'
+Mong doi: Access Denied
+Thuc te: Query 20261210_100010_00004_ygqc3 failed: Access Denied: Cannot create schema iceberg.kiem_thu_bm06
+--- dau ra ---
+Query 20261210_100010_00004_ygqc3 failed: Access Denied: Cannot create schema iceberg.kiem_thu_bm06
+
+===== BM-07 | superset_service: đọc iceberg, cấm oracle | DAT | 4.9s
+Lenh: trino --user superset_service: 'SHOW SCHEMAS FROM iceberg' rồi 'SHOW SCHEMAS FROM oracle'
+Mong doi: iceberg trả danh sách schema; oracle bị chặn
+Thuc te: iceberg: [audit, bronze, gold, information_schema, legacy_20261206, legacy_20261206b, quarantine, silver]; oracle: Query 20261210_100015_00006_ygqc3 failed: Access Denied: Cannot access catalog oracle
+--- dau ra ---
+--- iceberg ---
+audit
+bronze
+gold
+information_schema
+legacy_20261206
+legacy_20261206b
+quarantine
+silver
+--- oracle ---
+Query 20261210_100015_00006_ygqc3 failed: Access Denied: Cannot access catalog oracle
+
+===== BM-08 | hocvien: đọc Oracle được, ghi Oracle bị chặn | DAT | 8.2s
+Lenh: trino --user hocvien: 'SHOW TABLES FROM oracle.lakehouse' rồi 'CREATE TABLE oracle.lakehouse.kiem_thu_bm08 (x int)'
+Mong doi: Đọc ra danh sách bảng; CREATE bị Access Denied
+Thuc te: Đọc: 4 bảng; Ghi: Query 20261210_100023_00008_ygqc3 failed: Access Denied: Cannot create table oracle.lakehouse.kiem_thu_bm08
+--- dau ra ---
+--- doc ---
+customers
+products
+sales
+stores
+--- ghi ---
+Query 20261210_100023_00008_ygqc3 failed: Access Denied: Cannot create table oracle.lakehouse.kiem_thu_bm08
+
+===== BM-09 | User ứng dụng MinIO quyền tối thiểu | DAT | 0.5s
+Lenh: mc (user ứng dụng): mb, pipe, cat, rm, admin user list
+Mong doi: mb và admin bị AccessDenied; pipe/cat/rm trong bucket lakehouse thành công
+Thuc te: TAO_BUCKET=1 GHI=0 DOC=bm09 XOA=0 QUAN_TRI=1
+--- dau ra ---
+TAO_BUCKET=1 mc: <ERROR> Unable to make bucket `app/kiemthu-bm09`. Access Denied.
+GHI=0
+DOC=bm09
+XOA=0
+QUAN_TRI=1 mc: <ERROR> Unable to list user. Access Denied.
+
+===== BM-10 | Redis/Valkey bắt buộc mật khẩu | DAT | 0.2s
+Lenh: valkey-cli ping (không mật khẩu) rồi REDISCLI_AUTH=... valkey-cli ping
+Mong doi: Không mật khẩu: NOAUTH; có mật khẩu: PONG
+Thuc te: KHONG_MK: NOAUTH Authentication required.; CO_MK: PONG
+--- dau ra ---
+KHONG_MK: NOAUTH Authentication required.
+CO_MK: PONG
+
+===== BM-11 | Bí mật không nằm trong Git | DAT | 0.1s
+Lenh: git ls-files .env infrastructure/trino/.auth backups ; git check-ignore
+Mong doi: ls-files rỗng; cả 3 đường dẫn bị .gitignore bỏ qua
+Thuc te: Đang theo dõi: 0 file; bị bỏ qua: 3/3
+--- dau ra ---
+ls-files: []
+check-ignore:
+.env
+infrastructure/trino/.auth/files/password.db
+backups/postgres
+
+===== BM-12 | Chứng chỉ TLS Trino hợp lệ | DAT | 0.4s
+Lenh: python ssl: wrap_socket(trino:8443, cafile=ca.crt, server_hostname='trino')
+Mong doi: Bắt tay TLS thành công, SAN có trino + localhost, còn > 30 ngày
+Thuc te: TLS=TLSv1.3; SAN=localhost,trino; HET_HAN=Dec  2 21:38:11 2027 GMT; CON_NGAY=357
+--- dau ra ---
+TLS=TLSv1.3
+SAN=localhost,trino
+HET_HAN=Dec  2 21:38:11 2027 GMT
+CON_NGAY=357
+
+===== BM-13 | Airflow có Fernet key | DAT | 0.2s
+Lenh: docker exec airflow-scheduler: độ dài AIRFLOW__CORE__FERNET_KEY (không in giá trị)
+Mong doi: 44 ký tự (khoá base64 32 byte)
+Thuc te: DO_DAI=44
+--- dau ra ---
+DO_DAI=44
+
+===== KN-01 | Airflow gọi được Iceberg REST catalog | DAT | 0.2s
+Lenh: curl http://iceberg-rest:8181/v1/config
+Mong doi: HTTP 200, JSON có defaults/overrides
+Thuc te: HTTP=200
+--- dau ra ---
+{"defaults":{},"overrides":{}}
+HTTP=200
+
+===== KN-02 | Spark có worker ALIVE | DAT | 0.4s
+Lenh: curl http://spark-master:8080/json/
+Mong doi: 1 worker ALIVE, cores=2, memory=2048 MB
+Thuc te: Master ALIVE, worker ALIVE: 1, cores=2, memory=2048 MB
+--- dau ra ---
+{
+  "url" : "spark://spark-master:7077",
+  "workers" : [ {
+    "id" : "worker-20261210092955-172.28.0.7-37671",
+    "host" : "172.28.0.7",
+    "port" : 37671,
+    "webuiaddress" : "http://172.28.0.7:8081",
+    "cores" : 2,
+    "coresused" : 0,
+    "coresfree" : 2,
+    "memory" : 2048,
+    "memoryused" : 0,
+    "memoryfree" : 2048,
+    "resources" : { },
+    "resourcesused" : { },
+    "resourcesfree" : { },
+    "state" : "ALIVE",
+    "lastheartbeat" : 1796896812904
+  } ],
+  "aliveworkers" : 1,
+  "cores" : 2,
+  "coresused" : 0,
+  "memory" : 2048,
+  "memoryused" : 0,
+  "resources" : [ { } ],
+  "resourcesused" : [ { } ],
+  "activeapps" : [ ],
+  "completedapps" : [ {
+    "id" : "app-20261210093138-0000",
+    "starttime" : 1796895098209,
+    "name" : "gold_serving",
+    "cores" : 2,
+    "user" : "airflow",
+    "memoryperexecutor" : 2048,
+    "memoryperslave" : 2048,
+    "resourcesperexecutor" : [ ],
+    "resourcesperslave" : [ ],
+    "submitdate" : "Thu Dec 10 09:31:38 UTC 2026",
+    "state" : "FINISHED",
+    "duration" : 34493
+  }, {
+    "id" : "app-20261210093234-0001",
+    "starttime" : 1796895154525,
+    "name" : "gold_serving",
+    "cores" : 2,
+    "user" : "airflow",
+    "memoryperexecutor" : 2048,
+    "memoryperslave" : 2048,
+    "resourcesperexecutor" : [ ],
+    "resourcesperslave" : [ ],
+    "submitdate" : "Thu Dec 10 09:32:34 UTC 2026",
+    "state" : "FINISHED",
+    "duration" : 84198
+  }, {
+    "id" : "app-20261210093251-0002",
+    "starttime" : 1796895171798,
+    "name" : "kiem_thu_ha_tang",
+    "cores" : 2,
+    "user" : "airflow",
+    "memoryperexecutor" : 2048,
+    "memoryperslave" : 2048,
+    "resourcesperexecutor" : [ ],
+    "resourcesperslave" : [ ],
+    "submitdate" : "Thu Dec 10 09:32:51 UTC 2026",
+    "state" : "FINISHED",
+    "duration" : 105022
+  }, {
+    "id" : "app-20261210093423-0003",
+    "starttime" : 1796895263070,
+    "name" : "gold_serving",
+    "cores" : 2,
+    "user" : "airflow",
+    "memoryperexecutor" : 2048,
+    "memoryperslave" : 2048,
+    "resourcesperexecutor" : [ ],
+    "resourcesperslave" : [ ],
+    "submitdate" : "Thu Dec 10 09:34:23 UTC 2026",
+    "state" : "FINISHED",
+    "duration" : 119636
+  }, {
+    "id" : "app-20261210093640-0004",
+    "starttime" : 1796895400950,
+    "name" : "gold_serving",
+    "cores" : 2,
+    "user" : "airflow",
+    "memoryperexecutor" : 2048,
+    "memoryperslave" : 2048,
+    "resourcesperexecutor" : [ ],
+    "resourcesperslave" : [ ],
+    "submitdate" : "Thu Dec 10 09:36:40 UTC 2026",
+    "stat
+...(cắt bớt, xem file .log)
+
+===== KN-03 | Postgres: 3 DB và 3 user ứng dụng | DAT | 0.2s
+Lenh: psql -l ; PGPASSWORD=... psql -h 127.0.0.1 -U <user> -d <db> -c 'SELECT 1'
+Mong doi: Có airflow, superset, iceberg_catalog_lakehouse; 3 user đăng nhập OK
+Thuc te: DB: airflow,airflow_lakehouse_stage,iceberg_catalog,iceberg_catalog_lakehouse,postgres,reload_20261206_024549,superset; airflow OK; superset OK; iceberg OK
+--- dau ra ---
+DB: airflow,airflow_lakehouse_stage,iceberg_catalog,iceberg_catalog_lakehouse,postgres,reload_20261206_024549,superset
+airflow OK
+superset OK
+iceberg OK
+
+===== KN-04 | Spark ghi/đọc bảng Iceberg qua REST + MinIO | DAT | 26.9s
+Lenh: spark-submit --master spark://spark-master:7077 kiem_thu_spark.py tao (CREATE + INSERT 3 dòng + đếm)
+Mong doi: SO_DONG=3, MASTER=spark://spark-master:7077, SO_EXECUTOR ≥ 1
+Thuc te: SO_DONG=3, SO_EXECUTOR=1, mã thoát 0
+--- dau ra ---
+26/12/10 10:00:31 INFO SparkContext: Submitted application: kiem_thu_ha_tang
+26/12/10 10:00:31 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(memory -> name: memory, amount: 2048, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/10 10:00:31 INFO ResourceProfile: Limiting resource is cpu
+26/12/10 10:00:31 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/10 10:00:31 INFO SecurityManager: Changing view acls to: airflow
+26/12/10 10:00:31 INFO SecurityManager: Changing modify acls to: airflow
+26/12/10 10:00:31 INFO SecurityManager: Changing view acls groups to: 
+26/12/10 10:00:31 INFO SecurityManager: Changing modify acls groups to: 
+26/12/10 10:00:31 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: airflow; groups with view permissions: EMPTY; users with modify permissions: airflow; groups with modify permissions: EMPTY
+26/12/10 10:00:31 INFO Utils: Successfully started service 'sparkDriver' on port 45717.
+26/12/10 10:00:31 INFO SparkEnv: Registering MapOutputTracker
+26/12/10 10:00:31 INFO SparkEnv: Registering BlockManagerMaster
+26/12/10 10:00:32 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/10 10:00:32 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/10 10:00:32 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/10 10:00:32 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-91b6cf02-e837-4665-8700-8a15d8bec382
+26/12/10 10:00:32 INFO MemoryStore: MemoryStore started with capacity 434.4 MiB
+26/12/10 10:00:32 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/10 10:00:32 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/10 10:00:32 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/10 10:00:32 INFO SparkContext: Added JAR file:///opt/spark-jars/iceberg-spark-runtime-3.5_2.12-1.6.1.jar at spark://91767e0a2760:45717/jars/iceberg-spark-runtime-3.5_2.12-1.6.1.jar with timestamp 1796896831108
+26/12/10 10:00:32 INFO SparkContext: Added JAR file:///opt/spark-jars/iceberg-aws-bundle-1.6.1.jar at spark://91767e0a2760:45717/jars/iceberg-aws-bundle-1.6.1.jar with timestamp 1796896831108
+26/12/10 10:00:32 INFO SparkContext: Added JAR file:///opt/spark-jars/ojdbc11-23.4.0.24.05.jar at spark://91767e0a2760:45717/jars/ojdbc11-23
+...(cắt bớt, xem file .log)
+
+===== KN-05 | File bảng nằm trên MinIO | DAT | 0.3s
+Lenh: mc ls -r local/lakehouse/platform_kiem_thu/
+Mong doi: Có file .parquet trong data/ và *.metadata.json trong metadata/
+Thuc te: 2 file parquet, 2 file metadata.json
+--- dau ra ---
+[2026-12-10 10:00:47 UTC]   608B STANDARD t/data/00000-0-c67b3599-13f0-4321-9180-239e926a49d0-0-00001.parquet
+[2026-12-10 10:00:47 UTC]   607B STANDARD t/data/00001-1-c67b3599-13f0-4321-9180-239e926a49d0-0-00001.parquet
+[2026-12-10 10:00:42 UTC]  1020B STANDARD t/metadata/00000-ac33f526-829c-4120-ad63-765dcc56cb73.metadata.json
+[2026-12-10 10:00:49 UTC] 2.2KiB STANDARD t/metadata/00001-595ee14e-24f2-4fe8-beb2-2af14f1513e6.metadata.json
+[2026-12-10 10:00:49 UTC] 6.5KiB STANDARD t/metadata/3d16d70f-ce67-4c35-ad10-6dbefba2b380-m0.avro
+[2026-12-10 10:00:49 UTC] 4.3KiB STANDARD t/metadata/snap-5355129329123687914-1-3d16d70f-ce67-4c35-ad10-6dbefba2b380.avro
+
+===== KN-06 | Trino đọc bảng Spark vừa ghi | DAT | 2.8s
+Lenh: trino --user hocvien --execute 'SELECT count(*) FROM iceberg.platform_kiem_thu.t'
+Mong doi: 3
+Thuc te: count = 3
+--- dau ra ---
+3
+
+===== KN-07 | Trino đọc được nguồn Oracle | DAT | 2.6s
+Lenh: trino --user hocvien --execute 'SHOW TABLES FROM oracle.lakehouse'
+Mong doi: Ít nhất 1 bảng nguồn
+Thuc te: 4 bảng: customers, products, sales, stores
+--- dau ra ---
+customers
+products
+sales
+stores
+
+===== KN-08 | Connection Airflow trino_default dùng được | DAT | 1.7s
+Lenh: python trong airflow-scheduler: trino.dbapi.connect(... từ AIRFLOW_CONN_TRINO_DEFAULT, verify=TRINO_CA_CERT)
+Mong doi: SELECT current_user trả 'airflow_service'
+Thuc te: USER=airflow_service
+--- dau ra ---
+USER=airflow_service
+
+===== KN-09 | Superset SQL Lab truy vấn qua Trino | DAT | 4.1s
+Lenh: API Superset: login -> /api/v1/database -> POST /api/v1/sqllab/execute/ (SELECT count(*) FROM iceberg.platform_kiem_thu.t)
+Mong doi: Có kết nối Trino; SQL Lab trả 3
+Thuc te: Database 'Trino - Iceberg' (id 1), SQL Lab: so_dong = 3, trạng thái success
+--- dau ra ---
+{
+    "query_id":  87,
+    "status":  "success",
+    "data":  [
+                 {
+                     "so_dong":  3
+                 }
+             ],
+    "columns":  [
+                    {
+                        "column_name":  "so_dong",
+                        "name":  "so_dong",
+                        "type":  "BIGINT",
+                        "type_generic":  0,
+                        "is_dttm":  false
+                    }
+                ],
+    "selected_columns":  [
+                             {
+                                 "column_name":  "so_dong",
+                                 "name":  "so_dong",
+                                 "type":  "BIGINT",
+                                 "type_generic":  0,
+                                 "is_dttm":  false
+                             }
+                         ],
+    "expanded_columns":  [
+
+                         ],
+    "query":  {
+                  "changed_on":  "2026-12-10T10:01:03.656665",
+                  "dbId":  1,
+                  "db":  "Trino - Iceberg",
+                  "endDttm":  1796896863857.804,
+                  "errorMessage":  null,
+                  "executedSql":  "SELECT count(*) AS so_dong FROM iceberg.platform_kiem_thu.t\nLIMIT 100001",
+                  "id":  "kt7209039",
+                  "queryId":  87,
+                  "limit":  100000,
+                  "limitingFactor":  "NOT_LIMITED",
+                  "progress":  100,
+                  "rows":  1,
+                  "schema":  null,
+                  "ctas":  false,
+                  "serverId":  87,
+                  "sql":  "SELECT count(*) AS so_dong FROM iceberg.platform_kiem_thu.t",
+                  "sqlEditorId":  null,
+                  "startDttm":  1796896863244.180000,
+                  "state":  "success",
+                  "tab":  "kiem_thu",
+                  "tempSchema":  null,
+                  "tempTable":  null,
+                  "userId":  1,
+                  "user":  "Admin Admin",
+                  "resultsKey":  null,
+                  "trackingUrl":  "https://trino:8443/ui/query.html?20261210_100103_00012_ygqc3",
+                  "extra":  {
+                                "progress":  null,
+                                "cancel_query":  "20261210_100103_00012_ygqc3",
+                                "columns":  [
+                                                {
+                                                  
+...(cắt bớt, xem file .log)
+
+===== KN-10 | Airflow gửi email cảnh báo tới Mailpit | DAT | 8.7s
+Lenh: python trong airflow-scheduler, ép SMTP mặc định (mailpit:1025, không TLS) cho riêng tiến trình thử: send_email(...); GET http://localhost:8025/api/v1/messages
+Mong doi: Mailpit có thư đúng tiêu đề; ghi lại SMTP đang cấu hình thật trong .env
+Thuc te: Mailpit nhận 1 thư 'KIEM THU KN-10 20261210-165839' gửi tới alerts@example.com. SMTP đang cấu hình trong .env: smtp.gmail.com:587 conn=airflow_alerts_gmail
+--- dau ra ---
+[2026-12-10T10:01:08.155+0000] {configuration.py:1053} WARNING - section/key [smtp/smtp_user] not found in config
+[2026-12-10T10:01:08.156+0000] {email.py:271} INFO - Email alerting: attempt 1
+[2026-12-10T10:01:08.158+0000] {email.py:282} INFO - Sent an alert email to ['alerts@example.com']
+DA_GUI
+/home/airflow/.local/lib/python3.12/site-packages/airflow/utils/email.py:154 RemovedInAirflow3Warning: Fetching SMTP credentials from configuration variables will be deprecated in a future release. Please set credentials using a connection instead.
+
+===== KN-11 | Pool Airflow 'spark' = 1 slot | DAT | 4.1s
+Lenh: airflow pools get spark -o json
+Mong doi: slots = 1
+Thuc te: pool spark: slots = 1
+--- dau ra ---
+[{"pool": "spark", "slots": "1", "description": "Worker Spark 2 core: chay lan luot", "include_deferred": "False"}]
+
+===== KN-12 | Celery worker Superset nhận lệnh qua Redis | DAT | 5s
+Lenh: celery -A superset.tasks.celery_app:app inspect ping
+Mong doi: pong từ celery@superset-worker
+Thuc te: ->  celery@1a7e7dc4c0c4: OK;         pong
+--- dau ra ---
+Loaded your LOCAL configuration at [/app/pythonpath/superset_config.py]
+->  celery@1a7e7dc4c0c4: OK
+        pong
+
+1 node online.
+
+===== VH-01 | pg-backup có bản sao lưu mới, đủ thành phần | DAT | 0.1s
+Lenh: Get-ChildItem backups/postgres (thư mục mới nhất, không .partial)
+Mong doi: Bản mới < 36 giờ, có airflow.dump, superset.dump, iceberg_catalog_lakehouse.dump, globals.sql
+Thuc te: Bản 20261210T092938Z, 0.5 giờ trước, 7 file, đang giữ 18 bản; thiếu: 
+--- dau ra ---
+airflow.dump                          229,768 byte
+airflow_lakehouse_stage.dump          116,100 byte
+globals.sql                             1,474 byte
+iceberg_catalog.dump                   12,565 byte
+iceberg_catalog_lakehouse.dump          6,489 byte
+reload_20261206_024549.dump             4,545 byte
+superset.dump                         218,321 byte
+
+===== VH-02 | Diễn tập khôi phục catalog Iceberg | DAT | 1s
+Lenh: pg_restore iceberg_catalog_lakehouse.dump -> DB restore_drill; so số bảng theo namespace với DB thật
+Mong doi: pg_restore thành công; số bảng mỗi namespace trong bản khôi phục = bản gốc lúc sao lưu (bảng thử platform_kiem_thu tạo sau sao lưu được loại ra)
+Thuc te: Bản 20261210T092938Z: khôi phục [audit=2 bronze=5 gold=6 legacy_20261206=21 legacy_20261206b=14 quarantine=1 silver=5] / thật [audit=2 bronze=5 gold=6 legacy_20261206=21 legacy_20261206b=14 quarantine=1 silver=5]
+--- dau ra ---
+RESTORE_EXIT=0
+KHOI_PHUC: audit=2 bronze=5 gold=6 legacy_20261206=21 legacy_20261206b=14 quarantine=1 silver=5 
+DB_THAT:   audit=2 bronze=5 gold=6 legacy_20261206=21 legacy_20261206b=14 quarantine=1 silver=5 
+NOTICE:  database "restore_drill" does not exist, skipping
+
+===== VH-03 | MinIO versioning cứu file bị xoá nhầm | DAT | 1.2s
+Lenh: mc pipe -> mc rm -> mc cat (lỗi) -> mc undo -> mc cat; mc version info; mc ilm rule ls
+Mong doi: Sau rm đọc lỗi; sau undo đọc lại đúng nội dung; versioning Enabled; có rule NoncurrentDays=7
+Thuc te: DOC_SAU_XOA=1; UNDO=0; DOC_SAU_UNDO=noi-dung-vh03
+--- dau ra ---
+DOC_SAU_XOA=1
+[2026-12-10 10:01:23 UTC]     0B STANDARD 0d71a525-e887-41ce-8385-a3d7b8116636 v2 DEL vh03.txt
+[2026-12-10 10:01:23 UTC]    14B STANDARD d94227c7-1e38-4a49-925b-6ebff9a93cde v1 PUT vh03.txt
+UNDO=0
+DOC_SAU_UNDO=noi-dung-vh03
+VERSIONING=local/lakehouse versioning is enabled
+┌───────────────────────────────────────────────────────────────────────────────────────┐
+│ Expiration for latest version (Expiration)                                            │
+├──────────────────────┬─────────┬────────┬──────┬────────────────┬─────────────────────┤
+│ ID                   │ STATUS  │ PREFIX │ TAGS │ DAYS TO EXPIRE │ EXPIRE DELETEMARKER │
+├──────────────────────┼─────────┼────────┼──────┼────────────────┼─────────────────────┤
+│ expire-noncurrent-7d │ Enabled │ -      │ -    │              0 │ true                │
+└──────────────────────┴─────────┴────────┴──────┴────────────────┴─────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│ Expiration for older versions (NoncurrentVersionExpiration)                     │
+├──────────────────────┬─────────┬────────┬──────┬────────────────┬───────────────┤
+│ ID                   │ STATUS  │ PREFIX │ TAGS │ DAYS TO EXPIRE │ KEEP VERSIONS │
+├──────────────────────┼─────────┼────────┼──────┼────────────────┼───────────────┤
+│ expire-noncurrent-7d │ Enabled │ -      │ -    │              7 │             0 │
+└──────────────────────┴─────────┴────────┴──────┴────────────────┴───────────────┘
+
+===== VH-04 | Dọn log Airflow cũ | DAT | 36.1s
+Lenh: tạo old.log (sửa ngày về 40 ngày trước) + new.log; docker compose run --rm airflow-log-cleanup
+Mong doi: old.log bị xoá, new.log còn
+Thuc te: Còn lại: new.log
+--- dau ra ---
+--- truoc ---
+total 0
+-rw-r--r-- 1 airflow root 4 2026-12-10 new.log
+-rw-r--r-- 1 airflow root 3 2026-10-31 old.log
+--- cleanup ---
+#1 [internal] load local bake definitions
+#1 reading from stdin 587B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 2.08kB 0.0s done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/apache/airflow:2.9.3
+#3 DONE 1.4s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B done
+#4 DONE 0.0s
+
+#5 [1/4] FROM docker.io/apache/airflow:2.9.3@sha256:0188b06abb250caccc48bb6d00fde5e74a211273f78b0d143bc4d63f2b67412d
+#5 resolve docker.io/apache/airflow:2.9.3@sha256:0188b06abb250caccc48bb6d00fde5e74a211273f78b0d143bc4d63f2b67412d 0.0s done
+#5 DONE 0.0s
+
+#6 [2/4] RUN apt-get update     && apt-get install -y --no-install-recommends openjdk-17-jre-headless     && apt-get clean     && rm -rf /var/lib/apt/lists/*
+#6 CACHED
+
+#7 [3/4] RUN mkdir -p /opt/spark-jars && cd /opt/spark-jars     && curl -fsSLO "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/1.6.1/iceberg-spark-runtime-3.5_2.12-1.6.1.jar"     && curl -fsSLO "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/1.6.1/iceberg-aws-bundle-1.6.1.jar"     && curl -fsSLO "https://repo1.maven.org/maven2/com/oracle/database/jdbc/ojdbc11/23.4.0.24.05/ojdbc11-23.4.0.24.05.jar"     && printf '%s\n'        "87e7184f31ef0caac415bbdfcf1bc4943346a58b98d747dc83434f7139e12acb  iceberg-spark-runtime-3.5_2.12-1.6.1.jar"        "d14a49ced66a20cbd30f73ebb379646248d784fc5cd49d7295d36524380330e3  iceberg-aws-bundle-1.6.1.jar"        "87fb13d9cdbfee487bc38142d8ac531dc235ba3abe5d9c46369496883b2eb5b3  ojdbc11-23.4.0.24.05.jar"        | sha256sum -c -     && chmod 644 /opt/spark-jars/*.jar
+#7 CACHED
+
+#8 [4/4] RUN pip install --no-cache-dir     "apache-airflow==2.9.3"     "apache-airflow-providers-apache-spark==5.2.1"     "pyspark==3.5.5"     "trino==0.328.0"
+#8 CACHED
+
+#9 exporting to image
+#9 exporting layers 0.0s done
+#9 exporting manifest sha256:a39b7cda0e12085b2587bc8223904a490b99212c2290557da8470a73607ad01e
+#9 exporting manifest sha256:a39b7cda0e12085b2587bc8223904a490b99212c2290557da8470a73607ad01e done
+#9 exporting config sha256:8bf7f1957d5e78aec989174159937a4e2ace8d3ff478c2f90575176e92366707 done
+#9 exporting attestation manifest sha256:0e6272936ecdff1d1651f4880783d94c7d5a13c9f453eeb81d1427d9075551c1 0.0s done
+#9 exporting manifest list sha256:94ff5bc1e599dffdead9111b973d01462286b787ee90791e86e1
+...(cắt bớt, xem file .log)
+
+===== VH-05 | Tắt stack êm (không bị SIGKILL) | DAT | 12.9s
+Lenh: docker compose stop; docker inspect --format '{{.State.ExitCode}} {{.State.OOMKilled}}'
+Mong doi: Không container chạy dài nào thoát mã 137 (bị giết); Postgres ghi 'database system is shut down'
+Thuc te: Dừng trong 12 s; bị giết: 0 []; Postgres tắt êm: True
+--- dau ra ---
+oracle-db            exit=143 false
+minio                exit=0 false
+postgres             exit=0 false
+pg-backup            exit=0 false
+iceberg-rest         exit=143 false
+spark-master         exit=143 false
+spark-worker         exit=143 false
+trino                exit=143 false
+airflow-webserver    exit=0 false
+airflow-scheduler    exit=0 false
+superset             exit=0 false
+redis                exit=0 false
+superset-worker      exit=0 false
+superset-beat        exit=0 false
+mailpit              exit=0 false
+--- postgres log ---
+2026-12-10 10:02:11.503 UTC [1] LOG:  background worker "logical replication launcher" (PID 32) exited with exit code 1
+2026-12-10 10:02:11.503 UTC [27] LOG:  shutting down
+2026-12-10 10:02:11.505 UTC [27] LOG:  checkpoint starting: shutdown immediate
+2026-12-10 10:02:11.524 UTC [27] LOG:  checkpoint complete: wrote 39 buffers (0.2%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.003 s, sync=0.007 s, total=0.022 s; sync files=24, longest=0.003 s, average=0.001 s; distance=155 kB, estimate=4266 kB; lsn=0/1B74F438, redo lsn=0/1B74F438
+2026-12-10 10:02:11.540 UTC [1] LOG:  database system is shut down
+
+===== VH-06 | Bật lại: healthy và dữ liệu còn nguyên | DAT | 146.1s
+Lenh: docker compose start; chờ healthy; trino SELECT count(*) FROM iceberg.platform_kiem_thu.t
+Mong doi: 15/15 healthy trong < 15 phút; count = 3
+Thuc te: Healthy sau 45 s (start: mã 0); count = 3
+--- dau ra ---
+--- start ---
+Container redis Starting 
+ Container mailpit Starting 
+ Container minio Starting 
+ Container oracle-db Starting 
+ Container spark-master Starting 
+ Container postgres Starting 
+ Container redis Started 
+ Container oracle-db Started 
+ Container minio Started 
+ Container minio Waiting 
+ Container spark-master Started 
+ Container spark-master Waiting 
+ Container mailpit Started 
+ Container postgres Started 
+ Container postgres Waiting 
+ Container postgres Waiting 
+ Container postgres Waiting 
+ Container minio Healthy 
+ Container minio-init Starting 
+ Container minio-init Started 
+ Container minio-init Waiting 
+ Container postgres Waiting 
+ Container minio Waiting 
+ Container minio Healthy 
+ Container postgres Healthy 
+ Container airflow-init Starting 
+ Container postgres Healthy 
+ Container pg-backup Starting 
+ Container postgres Healthy 
+ Container superset-init Starting 
+ Container postgres Healthy 
+ Container pg-backup Started 
+ Container superset-init Started 
+ Container redis Waiting 
+ Container superset-init Waiting 
+ Container superset-init Waiting 
+ Container redis Waiting 
+ Container superset-init Waiting 
+ Container airflow-init Started 
+ Container airflow-init Waiting 
+ Container airflow-init Waiting 
+ Container spark-master Healthy 
+ Container spark-worker Starting 
+ Container redis Healthy 
+ Container redis Healthy 
+ Container minio-init Exited 
+ Container iceberg-rest Starting 
+ Container spark-worker Started 
+ Container iceberg-rest Started 
+ Container spark-master Waiting 
+ Container iceberg-rest Waiting 
+ Container airflow-init Waiting 
+ Container iceberg-rest Waiting 
+ Container spark-master Healthy 
+ Container iceberg-rest Healthy 
+ Container trino Starting 
+ Container iceberg-rest Healthy 
+ Container trino Started 
+ Container airflow-init Exited 
+ Container airflow-webserver Starting 
+ Container airflow-init Exited 
+ Container airflow-log-cleanup Starting 
+ Container airflow-init Exited 
+ Container airflow-scheduler Starting 
+ Container airflow-log-cleanup Started 
+ Container airflow-scheduler Started 
+ Container airflow-webserver Started 
+ Container superset-init Exited 
+ Container superset-worker Starting 
+ Container superset-init Exited 
+ Container superset Starting 
+ Container superset-init Exited 
+ Container superset-beat Starting 
+ Container superset Started 
+ Container superset-worker Started 
+ Container superset-beat Started
+--- trino ---
+3
+
+===== VH-07 | Dọn sạch dữ liệu thử | DAT | 60.6s
+Lenh: spark DROP TABLE ... PURGE + DROP NAMESPACE; mc rm --versions _kiem_thu/; kiểm lại bằng Trino và mc ls
+Mong doi: Không còn schema platform_kiem_thu, không còn object dưới platform_kiem_thu/ và _kiem_thu/
+Thuc te: Schema còn: False; object còn (bảng, _kiem_thu): 0 0
+--- dau ra ---
+Spark: 26/12/10 10:04:48 INFO ResourceUtils: No custom resources configured for spark.driver.
+26/12/10 10:04:48 INFO ResourceUtils: ==============================================================
+26/12/10 10:04:48 INFO SparkContext: Submitted application: kiem_thu_ha_tang
+26/12/10 10:04:48 INFO ResourceProfile: Default ResourceProfile created, executor resources: Map(memory -> name: memory, amount: 2048, script: , vendor: , offHeap -> name: offHeap, amount: 0, script: , vendor: ), task resources: Map(cpus -> name: cpus, amount: 1.0)
+26/12/10 10:04:48 INFO ResourceProfile: Limiting resource is cpu
+26/12/10 10:04:48 INFO ResourceProfileManager: Added ResourceProfile id: 0
+26/12/10 10:04:48 INFO SecurityManager: Changing view acls to: airflow
+26/12/10 10:04:48 INFO SecurityManager: Changing modify acls to: airflow
+26/12/10 10:04:48 INFO SecurityManager: Changing view acls groups to: 
+26/12/10 10:04:48 INFO SecurityManager: Changing modify acls groups to: 
+26/12/10 10:04:48 INFO SecurityManager: SecurityManager: authentication disabled; ui acls disabled; users with view permissions: airflow; groups with view permissions: EMPTY; users with modify permissions: airflow; groups with modify permissions: EMPTY
+26/12/10 10:04:49 INFO Utils: Successfully started service 'sparkDriver' on port 44089.
+26/12/10 10:04:49 INFO SparkEnv: Registering MapOutputTracker
+26/12/10 10:04:49 INFO SparkEnv: Registering BlockManagerMaster
+26/12/10 10:04:49 INFO BlockManagerMasterEndpoint: Using org.apache.spark.storage.DefaultTopologyMapper for getting topology information
+26/12/10 10:04:49 INFO BlockManagerMasterEndpoint: BlockManagerMasterEndpoint up
+26/12/10 10:04:49 INFO SparkEnv: Registering BlockManagerMasterHeartbeat
+26/12/10 10:04:49 INFO DiskBlockManager: Created local directory at /tmp/blockmgr-d426d91b-ec9a-4976-8906-0615efd82c6f
+26/12/10 10:04:49 INFO MemoryStore: MemoryStore started with capacity 434.4 MiB
+26/12/10 10:04:49 INFO SparkEnv: Registering OutputCommitCoordinator
+26/12/10 10:04:50 INFO JettyUtils: Start Jetty 0.0.0.0:4040 for SparkUI
+26/12/10 10:04:50 INFO Utils: Successfully started service 'SparkUI' on port 4040.
+26/12/10 10:04:50 INFO SparkContext: Added JAR file:///opt/spark-jars/iceberg-spark-runtime-3.5_2.12-1.6.1.jar at spark://91767e0a2760:44089/jars/iceberg-spark-runtime-3.5_2.12-1.6.1.jar with timestamp 1796897088211
+26/12/10 10:04:50 INFO SparkContext: Added JAR file:///opt/spark-jars/iceberg-aws-bundle-1.6.1.jar at spark://91767e0a2760:44089/jars/ice
+...(cắt bớt, xem file .log)
+
