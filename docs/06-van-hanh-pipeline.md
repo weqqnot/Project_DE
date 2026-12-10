@@ -179,9 +179,19 @@ docker system df
 
 ## 6. Email thông báo
 
-Mỗi DAG gửi email khi thành công/thất bại tới `AIRFLOW_ALERT_EMAIL_TO`. Mặc định thư đi vào **Mailpit** http://localhost:8025 (hộp thư thử, không gửi ra Internet).
+Thư gửi tới `AIRFLOW_ALERT_EMAIL_TO`, mặc định vào **Mailpit** http://localhost:8025 (hộp thư thử, không gửi ra Internet). Code: `infrastructure/airflow/plugins/alert_email.py`.
 
-**Thử email:** bật `alert_smoke_test`, **Trigger DAG**, chọn `mode` = `success` / `failed` / `killed`. Mở Mailpit: có thư `[Airflow][SUCCESS] alert_smoke_test` hoặc `[Airflow][FAILED] ...`. Thử xong **tắt** `alert_smoke_test`.
+| Thư | Ai gửi, khi nào | Nội dung |
+|---|---|---|
+| `[Lakehouse][SUCCESS] full_pipeline_DAG` | Chỉ `full_pipeline_DAG`, khi cả lượt thành công (DAG con không gửi thư thành công) | DAG, Status, Run ID, Batch |
+| `[Lakehouse][LỖI DQ / LỖI KỸ THUẬT / QUÁ THỜI GIAN] <dag> › <task>: <bảng>` | Task hỏng hẳn: hết lượt thử lại, hoặc lỗi DQ (mã thoát 3, không thử lại). Lần thử chưa cuối không gửi | Loại lỗi, lần thử, link log của task; trạng thái dữ liệu (rollback đã xác nhận hay chưa); mức độ, Owner, người phối hợp, người điều phối; việc cần làm; SQL kiểm tra trên `audit` |
+| `[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng <tầng>` | `full_pipeline_DAG` khi lượt chạy dừng | Tầng dừng, tầng không chạy, link DAG con, người phụ trách |
+
+Một lần lỗi = 2 thư (chi tiết của task + thư DỪNG). Batch = `run_id` của DAG con = `batch_code` trong `audit.etl_run_log`. Đổi người phụ trách: sửa `RESPONSIBLE` trong `alert_email.py`.
+
+Mailpit lưu thư trong volume `mailpit_data` (`MP_DATABASE=/data/mailpit.db`): tạo lại container không mất thư; giữ tối đa 5.000 thư / 30 ngày. Chỉ mất khi `docker compose down -v`.
+
+**Thử email:** bật `alert_smoke_test`, **Trigger DAG**, chọn `mode` = `success` / `failed` / `killed`. Mở Mailpit: `success` → 1 thư `[Lakehouse][SUCCESS] alert_smoke_test`; `failed` / `killed` → thư `[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe` + thư `[Lakehouse][DỪNG] alert_smoke_test`. Thử xong **tắt** `alert_smoke_test`.
 
 **Gửi qua Gmail thật:**
 1. Trong `.env`, bỏ `#` ở 6 dòng `AIRFLOW_ALERT_SMTP_*`, điền địa chỉ gửi.

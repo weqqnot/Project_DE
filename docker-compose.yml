@@ -12,6 +12,7 @@ volumes:
   minio_data:
   postgres_data:
   superset_home:
+  mailpit_data: # thư của Mailpit
 
 # Xoay vòng log Docker: mỗi container tối đa 5 file x 10 MB
 x-logging: &default-logging
@@ -51,6 +52,9 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/02-cau-hinh-env.md muc 2)}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
+    # Địa chỉ Airflow nhìn từ máy host (cổng 8083, xem airflow-webserver.ports): dùng để tạo link trong email.
+    # Thiếu dòng này Airflow lấy mặc định localhost:8080 = giao diện Spark Master -> link log trong email mở nhầm trang
+    AIRFLOW__WEBSERVER__BASE_URL: http://localhost:8083
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     PYTHONPATH: /opt/airflow/src
     # Email cảnh báo: mặc định Mailpit; SMTP thật đặt qua các biến AIRFLOW_ALERT_SMTP_* trong .env
@@ -555,6 +559,11 @@ services:
     restart: unless-stopped
     environment:
       MP_ALLOWED_HOSTS: localhost:8025 # chặn DNS rebinding cho Web UI
+      MP_DATABASE: /data/mailpit.db    # lưu thư vào volume bên dưới; thiếu biến này Mailpit lưu ở /tmp, tạo lại container là mất
+      MP_MAX_MESSAGES: 5000            # giữ tối đa 5.000 thư, vượt thì xoá thư cũ nhất
+      MP_MAX_AGE: 30d                  # thư quá 30 ngày tự xoá
+    volumes:
+      - mailpit_data:/data             # chỉ mất khi chạy `docker compose down -v`
     networks:
       - lakehouse_net # Airflow gửi mail
       - bi_net # Superset gửi mail

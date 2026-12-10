@@ -1,11 +1,16 @@
-"""Kiểm tra email cảnh báo: chạy tay với conf {"mode": "success" | "failed" | "killed"} rồi xem thư ở Mailpit / hộp thư nhận."""
+"""Kiểm tra email cảnh báo: chạy tay với conf {"mode": "success" | "failed" | "killed"} rồi xem thư ở Mailpit (http://localhost:8025).
+
+    success -> 1 thư [SUCCESS]
+    failed  -> 1 thư [LỖI KỸ THUẬT] của task probe + 1 thư [DỪNG] của DAG
+    killed  -> như failed (task bị kill giữa chừng)
+"""
 
 import pendulum
 
 from airflow import DAG
 from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
-from dag_common import notify_failure, notify_success
+from alert_email import notify_dag_failure, notify_dag_success, notify_task_failure
 
 
 with DAG(
@@ -13,12 +18,12 @@ with DAG(
     start_date=pendulum.datetime(2024, 1, 1, tz="UTC"),
     schedule=None,
     catchup=False,
-    default_args={"retries": 0},
+    default_args={"retries": 0, "on_failure_callback": notify_task_failure},
     params={
         "mode": Param("success", type="string", enum=["success", "failed", "killed"]),
     },
-    on_success_callback=notify_success,
-    on_failure_callback=notify_failure,
+    on_success_callback=notify_dag_success,
+    on_failure_callback=notify_dag_failure,
 ):
     BashOperator(
         task_id="probe",

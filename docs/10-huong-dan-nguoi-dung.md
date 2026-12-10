@@ -17,6 +17,73 @@ Công cụ: **Superset SQL Lab** (trang web gõ SQL). Dữ liệu chỉ đọc: 
 
 **Nếu lỗi:** không thấy `Trino - Iceberg` → báo người vận hành (kết nối chưa được tạo, [01-cai-dat.md bước 8](01-cai-dat.md#bước-8-nối-superset-với-trino)).
 
+### 1.1. Tạo kết nối Trino trong Superset bằng giao diện
+
+Kết nối `Trino - Iceberg` có sẵn (tạo bằng script ở [01-cai-dat.md bước 8](01-cai-dat.md#bước-8-nối-superset-với-trino)) dùng tài khoản `superset_service`, **chỉ thấy catalog `iceberg`**. Muốn truy vấn cả nguồn Oracle trong SQL Lab (vd đối soát nguồn với lakehouse) thì tạo thêm 1 kết nối bằng tài khoản `hocvien`. Cần đăng nhập Superset bằng tài khoản admin.
+
+| Kết nối | Tài khoản Trino | Thấy catalog | Dùng cho |
+|---|---|---|---|
+| `Trino - Iceberg` (có sẵn) | `superset_service` | `iceberg` (chỉ đọc) | Phân tích, đọc bronze / silver / gold / audit |
+| `Trino - Doi soat` (tạo theo mục này) | `hocvien` | `iceberg` + `oracle` | Đối soát nguồn Oracle với lakehouse |
+
+Một kết nối là truy vấn được mọi catalog mà tài khoản có quyền: gõ tên đầy đủ `<catalog>.<schema>.<bảng>`, JOIN chéo được trong cùng 1 câu, vd `oracle.lakehouse.sales` với `iceberg.bronze.sales`.
+
+**Làm:** **Settings → Database Connections → + Database → Trino**, rồi điền:
+
+| Tab | Ô | Giá trị |
+|---|---|---|
+| Basic | Display name | `Trino - Doi soat` |
+| Basic | SQLAlchemy URI | `trino://hocvien@trino:8443/iceberg` |
+| Advanced → Security | Secure Extra | xem (a) bên dưới |
+| Advanced → Security | Root certificate | xem (b) bên dưới |
+| Advanced → SQL Lab | Expose database in SQL Lab | Bật |
+| Advanced → SQL Lab | Allow DML | **Tắt**: `hocvien` có quyền ghi `iceberg`, tắt ô này để SQL Lab chặn mọi lệnh ghi |
+
+Các ô khác để mặc định. Bấm **Test Connection**, rồi **Connect**.
+
+Giải thích URI `trino://hocvien@trino:8443/iceberg`:
+- `trino:8443`: Superset chạy trong mạng Docker nên gọi Trino bằng tên `trino`, cổng nội bộ 8443. Không dùng `localhost:8082` (cổng đó dành cho máy của bạn, vd DBeaver).
+- `iceberg`: chỉ là catalog mặc định khi câu SQL không ghi tên catalog.
+- Không ghi mật khẩu vào URI: mật khẩu để ở Secure Extra (Superset lưu mã hoá).
+
+**(a) Secure Extra: thông tin đăng nhập Trino**
+
+```json
+{"auth_method": "basic", "auth_params": {"username": "hocvien", "password": "<mật khẩu hocvien>"}}
+```
+
+Mật khẩu là mật khẩu Trino của tài khoản `hocvien`, đặt ở [01-cai-dat.md bước 5](01-cai-dat.md#bước-5-tạo-chứng-chỉ-và-tài-khoản-trino). Bản sao nằm trong `.env`, biến `TRINO_PASSWORD_HOCVIEN`. Trino chỉ lưu mã băm (bcrypt) trong `infrastructure/trino/.auth/files/password.db`. Nếu `.env` không khớp với Trino thì đặt lại theo [09-tai-khoan-phan-quyen.md](09-tai-khoan-phan-quyen.md#đổi-mật-khẩu). Kết nối dùng tài khoản khác thì thay `username` / `password`, vd `superset_service` / `TRINO_SUPERSET_PASSWORD`.
+
+**(b) Root certificate: chứng chỉ gốc (CA) của Trino**
+
+Trino chỉ nhận HTTPS. Superset chỉ chuyển sang HTTPS khi ô này có chứng chỉ; để trống sẽ gặp lỗi `BadStatusLine('\x15\x03\x03...')` (xem bảng lỗi bên dưới).
+
+- Nguồn gốc: script `infrastructure/trino/init-auth.sh` (chạy ở [01-cai-dat.md bước 5](01-cai-dat.md#bước-5-tạo-chứng-chỉ-và-tài-khoản-trino)) tự tạo 1 CA nội bộ tên `Project DE Trino Lab CA`, dùng CA đó ký chứng chỉ máy chủ Trino (hợp lệ cho tên `localhost` và `trino`, hạn 365 ngày), rồi chép CA công khai ra `infrastructure/trino/.auth/public/ca.crt`.
+- Lấy nội dung: mở file `infrastructure/trino/.auth/public/ca.crt` bằng trình soạn thảo, hoặc chạy `Get-Content infrastructure/trino/.auth/public/ca.crt` (PowerShell) / `cat infrastructure/trino/.auth/public/ca.crt` (Git Bash). Dán **nguyên khối**, gồm cả 2 dòng `-----BEGIN CERTIFICATE-----` và `-----END CERTIFICATE-----`.
+- File này là chứng chỉ công khai, chia sẻ được. **Không** dùng các file trong `.auth/files/` (có khoá riêng của Trino).
+- Chạy lại `init-auth.sh` sau khi xoá `.auth/files/tls` (vd khi chứng chỉ hết hạn) sẽ sinh CA mới: phải dán lại ô này ở mọi kết nối Trino trong Superset.
+
+**Đúng khi thấy:** Test Connection báo thành công. Trong SQL Lab, chọn database `Trino - Doi soat`, chạy câu dưới ra 3 cột có số:
+
+```sql
+SELECT current_user                                                            AS tai_khoan,
+       (SELECT count(*) FROM oracle.lakehouse.sales)                               AS nguon_oracle,
+       (SELECT count(*) FROM iceberg.bronze.sales WHERE _source_system = 'oracle') AS bronze_oracle
+```
+
+`tai_khoan` = `hocvien`. Hai số không bắt buộc bằng nhau: Bronze có thêm các dòng nạp lại khi xử lý lại.
+
+**Nếu lỗi:**
+
+| Lỗi | Cách xử lý |
+|---|---|
+| `BadStatusLine('\x15\x03\x03...')`, `Connection aborted` | Superset đang gọi HTTP vào cổng HTTPS: chưa dán Root certificate. Đã dán mà vẫn lỗi: thêm `{"connect_args": {"http_scheme": "https"}}` vào **Advanced → Other → Engine Parameters** |
+| `certificate verify failed` | Dán thiếu dòng / thừa khoảng trắng, hoặc CA đã được tạo lại: dán lại nguyên nội dung `public/ca.crt` hiện tại |
+| `'latin-1' codec can't encode character ...` | Mật khẩu trong Secure Extra có ký tự tiếng Việt có dấu, thường do dán nguyên chữ mẫu `<mật khẩu hocvien>`. Thay bằng mật khẩu thật, bỏ cả dấu `<` `>`. Mật khẩu Trino gửi qua HTTP Basic (mã latin-1) nên chỉ dùng ký tự không dấu |
+| `401`, `Unauthorized`, `Authentication failed` | Sai mật khẩu trong Secure Extra, hoặc `.env` không khớp `password.db`: đặt lại mật khẩu (xem (a)) |
+| `Access Denied: Cannot access catalog oracle` | Đang dùng `superset_service` (bị chặn catalog `oracle` trong `rules.json`): đổi sang `hocvien` |
+| `Connection refused`, `Name or service not known` | Trino chưa bật: `docker compose up -d trino` |
+
 ---
 
 ## 2. Nên đọc bảng nào
