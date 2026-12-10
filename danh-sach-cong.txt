@@ -10,7 +10,7 @@ Service             Cổng host  Cổng trong container  Dùng để
 oracle-db           1521       1521                  Oracle XE (nguồn dữ liệu), kết nối JDBC/SQL
 minio               9000       9000                  MinIO S3 API
 minio               9001       9001                  MinIO Console  -> http://localhost:9001
-postgres            5433 (*)   5432                  Postgres (metadata Airflow/Superset, Iceberg catalog)
+postgres            5432 (*)   5432                 Postgres (metadata Airflow/Superset, Iceberg catalog)
 spark-master        8080       8080                  Spark Master UI -> http://localhost:8080
 spark-worker        8081       8081                  Spark Worker UI -> http://localhost:8081
 trino               8082       8443                  Trino (HTTPS)   -> https://localhost:8082
@@ -19,7 +19,7 @@ superset            8088       8088                  Superset UI     -> http://l
 mailpit             8025       8025                  Mailpit Web UI  -> http://localhost:8025
 mailpit             1025       1025                  Mailpit SMTP
 
-
+(*) Đổi cổng host của Postgres bằng biến POSTGRES_HOST_PORT trong .env (ví dụ 5433 nếu máy đã có Postgres).
 
 2. CỔNG CHỈ DÙNG NỘI BỘ (KHÔNG MỞ RA HOST)
 Các service gọi nhau qua mạng Docker bằng tên service, máy host không truy cập được.
@@ -33,19 +33,3 @@ redis (Valkey)      6379         Broker Celery cho Superset Alerts & Reports
 
 Các service còn lại (minio-init, pg-backup, airflow-init, airflow-scheduler,
 airflow-log-cleanup, superset-init, superset-worker, superset-beat) không mở cổng.
-
-3. STACK THỬ (docker-compose.test.yml): cổng host = cổng chính + 10000
-=====================================================================
-Service             Cổng host
-------------------  ---------
-oracle-db           11521
-minio (API)         19000
-minio (Console)     19001
-postgres            15432
-spark-master        18080
-spark-worker        18081
-trino               18082
-airflow-webserver   18083
-superset            18088
-mailpit (Web UI)    18025
-mailpit (SMTP)      11025

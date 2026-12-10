@@ -5,7 +5,7 @@ from superset.config import CeleryConfig
 
 SECRET_KEY = os.environ.get("SUPERSET_SECRET_KEY")
 
-# SUPERSET_DB_PASSWORD không được chứa ký tự @ : / ? # (xem README mục 2)
+# SUPERSET_DB_PASSWORD không được chứa ký tự @ : / ? # (xem docs/02-cau-hinh-env.md)
 SQLALCHEMY_DATABASE_URI = (
     f"postgresql+psycopg2://superset:{os.environ['SUPERSET_DB_PASSWORD']}@postgres:5432/superset"
 )

@@ -1,7 +1,6 @@
 # Mạng tách theo chức năng (mọi cổng chỉ publish ra 127.0.0.1):
 #   lakehouse_net: lớp dữ liệu - Oracle, MinIO, Postgres, REST catalog, Spark, Airflow, Trino, Mailpit
 #   bi_net       : lớp khai thác - Superset, Redis; chỉ thấy Trino, Postgres, Mailpit
-# stop_grace_period: Docker Desktop chỉ chờ ~3 giây rồi SIGKILL, không đủ để DB và gunicorn tắt êm.
 networks:
   lakehouse_net:
     driver: bridge
@@ -14,7 +13,7 @@ volumes:
   postgres_data:
   superset_home:
 
-    # Xoay vòng log Docker: mỗi container tối đa 5 file x 10 MB
+# Xoay vòng log Docker: mỗi container tối đa 5 file x 10 MB
 x-logging: &default-logging
   driver: json-file
   options:
@@ -48,8 +47,8 @@ x-airflow-common: &airflow-common
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py
     AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-    # Thiếu Fernet key thì mật khẩu Connection/Variable lưu dạng rõ. Cách sinh: docs/01-cai-dat.md bước 4
-    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/01-cai-dat.md buoc 4)}
+    # Thiếu Fernet key thì mật khẩu Connection/Variable lưu dạng rõ. Cách sinh: docs/02-cau-hinh-env.md mục 2
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/02-cau-hinh-env.md muc 2)}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'

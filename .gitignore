@@ -6,9 +6,7 @@ infrastructure/trino/.auth/
 infrastructure/airflow/logs/*
 !infrastructure/airflow/logs/.gitkeep
 
-
 data/*
-
 
 # Ban sao luu Postgres (chua du lieu + hash mat khau), sinh boi service pg-backup
 backups/
@@ -22,10 +20,4 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
-
-db_design_oracle.ipynb
 .claude
-
-
-
-
