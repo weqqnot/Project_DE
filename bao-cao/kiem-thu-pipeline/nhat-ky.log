@@ -1,0 +1,279 @@
+[2026-12-10 22:46:45] ########## GIAI DOAN chuan-bi
+[2026-12-10 22:48:25] docker compose up -d (SMTP -> Mailpit): ma 0
+tainer superset-init Exited 
+ Container pg-backup Healthy 
+ Container trino Healthy 
+ Container mailpit Healthy 
+ Container spark-worker Healthy 
+ Container iceberg-rest Healthy 
+ Container minio-init Exited 
+ Container airflow-init Exited 
+ Container minio Healthy 
+ Container oracle-db Healthy 
+ Container spark-master Healthy 
+ Container airflow-log-cleanup Healthy 
+ Container redis Healthy 
+ Container postgres Healthy 
+ Container superset Healthy 
+ Container superset-beat Healthy 
+ Container superset-worker Healthy 
+ Container airflow-scheduler Healthy 
+ Container airflow-webserver Healthy 
+
+[2026-12-10 22:48:29] smtp_host hien tai: mailpit
+[2026-12-10 22:48:36] === PL-01 DAG đúng trạng thái, không lỗi import
+[2026-12-10 22:48:58] --> PL-01: DAT - 9 DAG; 4 DAG chính bật=True; DAG theo bảng + alert_smoke_test tắt=True; lỗi import: không
+[2026-12-10 22:48:58] === VHP-00 Khắc phục sự cố có sẵn: Gold lệch schema
+[2026-12-10 22:59:50] full_pipeline_DAG 2026-12-10T01:37:00.703598+00:00: success sau 599 s
+[2026-12-10 23:00:08] --> VHP-00: DAT - Bảng gold.dim_customers có cột customer_segment mà code hiện tại (commit b76eaca) đã bỏ → mọi lượt lỗi ở gold_dim_customers. Đã DROP COLUMN (chỉ đổi metadata Iceberg) và chạy lại run_gold: full_pipeline_DAG success sau 599 s; dim_customers 1009846 dòng, agg_customer_segment 1009846 dòng.
+[2026-12-10 23:00:08] ########## GIAI DOAN moc
+[2026-12-10 23:00:47] Moc so lieu:
+{
+ "oracle.products": 20000,
+ "oracle.stores": 300,
+ "oracle.customers": 1000000,
+ "oracle.sales": 522092,
+ "bronze.customers": 1009846,
+ "bronze.products": 34285,
+ "silver.sales.ngay_tuong_lai": 0,
+ "gold.fact_sales": 1000000,
+ "bronze.sales": 1000000,
+ "gold.dim_customers": 1009846,
+ "silver.sales": 1000000,
+ "audit.dq_check_results": 92,
+ "gold.dim_stores": 599,
+ "quarantine.silver_rejects": 0,
+ "bronze.stores": 600,
+ "gold.agg_customer_segment": 1009846,
+ "silver.products": 34285,
+ "audit.etl_run_log": 213,
+ "gold.dim_date": 7305,
+ "silver.stores": 599,
+ "gold.dim_products": 34285,
+ "silver.stores.is_current": 599,
+ "silver.customers": 1009846,
+ "silver.products.is_current": 34285,
+ "silver.customers.is_current": 1009846,
+ "silver.sales.qty.oracle": 1567386,
+ "silver.sales.qty.csv": 2565967,
+ "gold.fact_sales.qty.oracle": 1567386,
+ "gold.fact_sales.qty.csv": 2565967,
+ "snapshot": {
+  "gold.dim_customers": "6658914909881561387",
+  "quarantine.silver_rejects": "",
+  "bronze.stores": "6141869324423331625",
+  "silver.sales": "2805973150329801009",
+  "gold.fact_sales": "3273647031432796678",
+  "bronze.customers": "4326267902255602332",
+  "gold.dim_date": "8390560801554443610",
+  "gold.agg_customer_segment": "4531914948895593519",
+  "bronze.sales": "7310975674030130799",
+  "silver.stores": "3284488512041124974",
+  "gold.dim_products": "6745835705102745317",
+  "bronze.products": "6314311183474961671",
+  "silver.customers": "6960276046179711840",
+  "silver.products": "2975152443369308330",
+  "gold.dim_stores": "5816551724992229038"
+ }
+}
+[2026-12-10 23:01:11] ########## GIAI DOAN bo1
+[2026-12-10 23:01:11] === PL-02 Bộ 1 (dữ liệu sạch): chạy trọn full_pipeline_DAG
+[2026-12-10 23:01:29] oracle.sql bo1-day-du: ma 1
+INSERT INTO CUSTOMERS ("customer_key", "gender", "name", "city", "state_code", "state", "zip_code", "country", "continent", "birthday", "updated_at", "is_deleted")
+*
+ERROR at line 1:
+ORA-00001: unique constraint (LAKEHOUSE.SYS_C008303) violated
+
+
+
+[2026-12-10 23:05:00] ########## GIAI DOAN bo1
+[2026-12-10 23:05:00] === PL-02 Bộ 1 (dữ liệu sạch): chạy trọn full_pipeline_DAG
+[2026-12-10 23:05:05] oracle.sql bo1-day-du: ma 0
+Bo 1 (Oracle): da ghi xong.
+
+[2026-12-10 23:05:28] trigger full_pipeline_DAG logical_date=2026-12-10T16:05:16+00:00 conf=None
+[2026-12-10 23:32:14] full_pipeline_DAG 2026-12-10T16:05:16+00:00: success sau 1606 s
+[2026-12-10 23:34:31] --> PL-02: KHONG DAT - full_pipeline_DAG: success; bronze: success, {"triggered_by": "full_pipeline_DAG", "parent_run_id": "manual__2026-12-10T16:05:16+00:00", "from_date": "", "to_date": ""}; silver: success, {"triggered_by": "full_pipeline_DAG", "parent_run_id": "manual__2026-12-10T16:05:16+00:00", "from_date": "", "to_date": ""}; gold: success, {"triggered_by": "full_pipeline_DAG", "parent_run_id": "manual__2026-12-10T16:05:16+00:00", "from_date": "", "to_date": ""}; thời gian 1606 s; thư SUCCESS: 1, thư lỗi: 0.
+[2026-12-10 23:34:31] === PL-03 Bronze nạp đủ số dòng của 2 nguồn
+[2026-12-10 23:34:55] --> PL-03: DAT - Đúng 8/8 cặp bảng–nguồn so với ky-vong.md (customers 230/225, products 30/30, stores 5/7, sales 10.050/10.100)
+[2026-12-10 23:34:55] === PL-04 Dòng gửi lặp: bản mới hơn thắng, không nhân đôi
+[2026-12-10 23:35:11] --> PL-04: DAT - Bronze 10050 dòng (quantity 50013); Silver 10000 dòng (quantity 49773); khoá trùng trong Silver: 0.
+[2026-12-10 23:35:11] === PL-05 SCD2 bảng master: đổi thuộc tính tạo phiên bản mới
+[2026-12-10 23:36:44] --> PL-05: DAT - Phần tăng (dòng / is_current): customers (455, 400), products (60, 40), stores (12, 10) (kỳ vọng 455/400, 60/40, 12/10); DQ-06/07: lakehouse.gold.agg_customer_segment DQ-06 PASS, lakehouse.gold.dim_customers DQ-06 PASS, lakehouse.gold.dim_products DQ-06 PASS, lakehouse.gold.dim_stores DQ-06 PASS, lakehouse.gold.fact_sales DQ-06 PASS, lakehouse.silver.customers DQ-06 PASS, lakehouse.silver.customers DQ-07 PASS, lakehouse.silver.products DQ-06 PASS, lakehouse.silver.products DQ-07 PASS, lakehouse.silver.sales DQ-06 PASS, lakehouse.silver.stores DQ-06 PASS, lakehouse.silver.stores DQ-07 PASS; khoá có >1 bản hiện hành: 0.
+[2026-12-10 23:36:44] === PL-06 Gold khớp Silver (đối soát số dòng và quantity)
+[2026-12-10 23:37:15] --> PL-06: DAT - Gold tăng {'dim_customers': 400, 'dim_products': 40, 'dim_stores': 10, 'fact_sales': 20000, 'agg_customer_segment': 400} (kỳ vọng {'dim_customers': 400, 'dim_products': 40, 'dim_stores': 10, 'fact_sales': 20000, 'agg_customer_segment': 400}); quantity (silver, gold): {'csv': (49773, 49773), 'oracle': (50458, 50458)} (kỳ vọng csv 49.773, oracle 50.458); toàn bảng Silver↔Gold khớp: True; kiểm tra Gold: DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-08 PASS.
+[2026-12-10 23:37:15] === PL-07 Nhật ký vận hành đầy đủ cho cả lô
+[2026-12-10 23:37:32] --> PL-07: DAT - 18 dòng nhật ký cho 18 task chạy; task thiếu nhật ký: không; dòng FAILED: 0; kiểm tra DQ FAIL: 0; quarantine tăng 0.
+[2026-12-10 23:37:32] ########## GIAI DOAN chay-lai
+[2026-12-10 23:37:46] trigger full_pipeline_DAG logical_date=2026-12-10T16:37:38+00:00 conf=None
+[2026-12-10 23:51:46] full_pipeline_DAG 2026-12-10T16:37:38+00:00: success sau 839 s
+[2026-12-10 23:52:34] === PL-08 Chạy lại khi không có dữ liệu mới (idempotent)
+[2026-12-10 23:53:50] --> PL-08: LOI DO - Không đo được: Locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('Run')").first
+
+[2026-12-10 23:53:50] ########## GIAI DOAN backfill
+[2026-12-10 23:54:19] trigger full_pipeline_DAG logical_date=2026-12-10T16:54:04+00:00 conf={'from_date': '2026-12-10', 'to_date': '2026-12-10'}
+[2026-12-11 00:36:14] Cham lai PL-02 tu bang chung da ghi: loi doc trang thai DAG con ('success, {conf}'), da sua script
+[2026-12-11 00:36:21] ########## GIAI DOAN backfill
+[2026-12-11 00:36:21] Tiep tuc cho luot da trigger: manual__2026-12-10T16:54:04+00:00
+[2026-12-11 00:36:26] full_pipeline_DAG 2026-12-10T16:54:04+00:00: success sau 4 s
+[2026-12-11 00:37:09] === PL-11 Xử lý lại một ngày đã nạp (from_date/to_date)
+[2026-12-11 00:37:44] --> PL-11: DAT - full_pipeline_DAG: success; bronze: success; silver: success; gold: success; 8/8 task Bronze load_mode=reload; Bronze ghi thêm 20677 dòng (đúng thiết kế: Bronze chỉ ghi thêm); Silver/Gold/quarantine thay đổi: không.
+[2026-12-11 00:37:44] ########## GIAI DOAN chay-lai
+[2026-12-11 00:38:04] trigger full_pipeline_DAG logical_date=2026-12-10T17:37:57+00:00 conf=None
+[2026-12-11 00:55:21] full_pipeline_DAG 2026-12-10T17:37:57+00:00: success sau 1036 s
+[2026-12-11 00:56:37] === PL-08 Chạy lại khi không có dữ liệu mới (idempotent)
+[2026-12-11 00:58:08] SQL Lab loi (Locator.click: Timeout 20000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('Run')").first
+), chup ket qua Trino CLI thay the
+[2026-12-11 00:58:14] --> PL-08: DAT - full_pipeline_DAG: success; bronze: success; silver: success; gold: success; task Bronze: ['skipped']; bảng thay đổi số dòng: không.
+[2026-12-11 00:58:14] ########## GIAI DOAN bo2
+[2026-12-11 00:58:32] tao_canh_bao_superset.py: ma 0
+== 01_ty_le_dong_loi.sql
+  da tao dataset 'canh_bao_01_ty_le_dong_loi' (id 3)
+  da tao chart 'canh_bao_01_ty_le_dong_loi' (id 2)
+  da tao alert (id 3), lich '0 8 * * *' Asia/Ho_Chi_Minh, gui toi data-platform@lakehouse.local
+== 02_do_tuoi_du_lieu.sql
+  da tao dataset 'canh_bao_02_do_tuoi_du_lieu' (id 4)
+  da tao chart 'canh_bao_02_do_tuoi_du_lieu' (id 3)
+  da tao alert (id 4), lich '0 8 * * *' Asia/Ho_Chi_Minh, gui toi data-platform@lakehouse.local
+== 03_khoi_luong_bat_thuong.sql
+  da tao dataset 'canh_bao_03_khoi_luong_bat_thuong' (id 5)
+  da tao chart 'canh_bao_03_khoi_luong_bat_thuong' (id 4)
+  da tao alert (id 5), lich '0 8 * * *' Asia/Ho_Chi_Minh, gui toi data-platform@lakehouse.local
+Xong. Xem: Superset -> Settings -> Alerts & reports; email: Mailpit http://localhost:8025
+
+[2026-12-11 00:58:33] oracle.sql bo2-quy-tac-dq: ma 120
+  INTO SALES ("order_number", "line_item", "order_date", "delivery_date", "customer_key", "store_key", "product_key", "quantity", "updated_at", "is_deleted") VALUES ('82100001', 1, DATE '2026-12-02', NULL, 8200124, 8205, 820010, 0, TIMESTAMP '2026-12-11 00:27:49', 0)
+                                                                                                                                                                                                        *
+ERROR at line 2:
+ORA-01400: cannot insert NULL into ("LAKEHOUSE"."SALES"."customer_key")
+
+
+
+[2026-12-11 00:59:29] ########## GIAI DOAN bo2
+[2026-12-11 00:59:31] tao_canh_bao_superset.py: ma 0
+== 01_ty_le_dong_loi.sql
+  dataset 'canh_bao_01_ty_le_dong_loi' da co (id 3) -> bo qua
+  chart 'canh_bao_01_ty_le_dong_loi' da co (id 2) -> bo qua
+  alert da co (id 3) -> bo qua
+== 02_do_tuoi_du_lieu.sql
+  dataset 'canh_bao_02_do_tuoi_du_lieu' da co (id 4) -> bo qua
+  chart 'canh_bao_02_do_tuoi_du_lieu' da co (id 3) -> bo qua
+  alert da co (id 4) -> bo qua
+== 03_khoi_luong_bat_thuong.sql
+  dataset 'canh_bao_03_khoi_luong_bat_thuong' da co (id 5) -> bo qua
+  chart 'canh_bao_03_khoi_luong_bat_thuong' da co (id 4) -> bo qua
+  alert da co (id 5) -> bo qua
+Xong. Xem: Superset -> Settings -> Alerts & reports; email: Mailpit http://localhost:8025
+
+[2026-12-11 00:59:32] oracle.sql bo2-quy-tac-dq: ma 243
+INSERT ALL
+*
+ERROR at line 1:
+ORA-02291: integrity constraint (LAKEHOUSE.SYS_C008320) violated - parent key not found
+
+
+
+[2026-12-11 01:00:27] ########## GIAI DOAN bo2
+[2026-12-11 01:00:29] tao_canh_bao_superset.py: ma 0
+== 01_ty_le_dong_loi.sql
+  dataset 'canh_bao_01_ty_le_dong_loi' da co (id 3) -> bo qua
+  chart 'canh_bao_01_ty_le_dong_loi' da co (id 2) -> bo qua
+  alert da co (id 3) -> bo qua
+== 02_do_tuoi_du_lieu.sql
+  dataset 'canh_bao_02_do_tuoi_du_lieu' da co (id 4) -> bo qua
+  chart 'canh_bao_02_do_tuoi_du_lieu' da co (id 3) -> bo qua
+  alert da co (id 4) -> bo qua
+== 03_khoi_luong_bat_thuong.sql
+  dataset 'canh_bao_03_khoi_luong_bat_thuong' da co (id 5) -> bo qua
+  chart 'canh_bao_03_khoi_luong_bat_thuong' da co (id 4) -> bo qua
+  alert da co (id 5) -> bo qua
+Xong. Xem: Superset -> Settings -> Alerts & reports; email: Mailpit http://localhost:8025
+
+[2026-12-11 01:00:33] oracle.sql bo2-quy-tac-dq: ma 0
+Bo 2 (Oracle): da ghi xong.
+
+[2026-12-11 01:01:37] trigger full_pipeline_DAG logical_date=2026-12-10T18:01:23+00:00 conf=None
+[2026-12-11 01:23:54] full_pipeline_DAG 2026-12-10T18:01:23+00:00: success sau 1336 s
+[2026-12-11 01:24:46] === PL-09 Bộ 2 (dòng lỗi): tách đúng vào quarantine, pipeline vẫn chạy
+[2026-12-11 01:25:26] --> PL-09: DAT - full_pipeline_DAG: success; bronze: success; silver: success; gold: success; quarantine +1466 (kỳ vọng 1.466); sales theo mã {'DQ-01': 300, 'DQ-02': 550, 'DQ-05': 600} (kỳ vọng DQ-01 300, DQ-02 550, DQ-05 600); Silver sales +3300 (kỳ vọng 3.300), quantity +16377 (kỳ vọng 16.377).
+[2026-12-11 01:25:26] === PL-13 Luật DQ-04 (ngày tương lai) và chuỗi rỗng
+[2026-12-11 01:26:43] SQL Lab loi (Locator.click: Timeout 20000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('Run')").first
+), chup ket qua Trino CLI thay the
+[2026-12-11 01:26:46] --> PL-13: KHONG DAT - Lọt vào Silver/Gold: stores.state to��n d���u c��ch = 1, sales order_date > h��m nay = 30, products.product_name to��n d���u c��ch = 1. DQ-04 có trong dq_rules.yaml nhưng chưa bảng nào khai báo; products/stores chỉ TRIM (ra chuỗi rỗng, không phải NULL) nên qua DQ-01.
+[2026-12-11 01:26:46] === GS-06 Cảnh báo Superset bắt sự cố pipeline vẫn báo xanh
+[2026-12-11 01:29:10] --> GS-06: DAT - Cảnh báo 1 (tỉ lệ dòng lỗi): ĐÃ gửi thư (1 thư); [DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng: ['Working']; [Freshness] Quá 26 giờ không có dữ liệu : ['Working']; [Volume] Khối lượng nạp Bronze bất thườn: ['Working']
+[2026-12-11 01:29:10] === GS-07 Truy vết dòng lỗi theo lô bằng SQL
+[2026-12-11 08:22:03] ########## GIAI DOAN bo2-truy-vet
+[2026-12-11 08:22:03] === GS-07 Truy vết dòng lỗi theo lô bằng SQL
+[2026-12-11 08:51:16] ########## GIAI DOAN bo2-truy-vet
+[2026-12-11 08:51:16] === GS-07 Truy vết dòng lỗi theo lô bằng SQL
+[2026-12-11 08:51:52] --> GS-07: DAT - 5 dòng mẫu DQ-05 đều có lý do, khoá nguồn, dữ liệu gốc; 23 kết quả kiểm tra của lô, FAIL: 0.
+[2026-12-11 08:51:52] ########## GIAI DOAN bo3
+[2026-12-11 08:52:27] trigger full_pipeline_DAG logical_date=2026-12-11T01:52:16+00:00 conf=None
+[2026-12-11 09:02:16] full_pipeline_DAG 2026-12-11T01:52:16+00:00: failed sau 588 s
+[2026-12-11 09:03:10] === PL-10 Bộ 3 (file thiếu cột): pipeline dừng đúng chỗ
+[2026-12-11 09:03:50] --> PL-10: DAT - full_pipeline_DAG: failed; bronze: failed; silver: None; gold: None; csv.sales = failed (try_number None); run_silver = upstream_failed, run_gold = upstream_failed; etl_run_log FAILED: 2 dòng; Bronze sales thêm 0 dòng.
+[2026-12-11 09:03:50] === GS-04 Thư lỗi kỹ thuật đủ thông tin, link mở đúng log
+[2026-12-11 09:04:05] --> GS-04: DAT - 1 thư lỗi kỹ thuật (lần thử 1 không gửi); thiếu thông tin: không; link: ['http://localhost:8083/dags/bronze/grid?dag_run_id=manual__2026-12-11T01%3A52%3A16%2B00%3A00&amp;task_id=csv.sales&amp;map_index=-1&amp;tab=logs']
+[2026-12-11 09:04:05] === GS-05 Thư [DỪNG] của full_pipeline_DAG ghi đúng tầng
+[2026-12-11 09:04:13] --> GS-05: DAT - 1 thư: '[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze'; nêu tầng không chạy (silver, gold): True
+[2026-12-11 09:04:13] === VHP-01 Lượt lỗi không làm mốc nạp tiến lên
+[2026-12-11 09:05:27] SQL Lab loi (Locator.click: Timeout 20000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('Run')").first
+), chup ket qua Trino CLI thay the
+[2026-12-11 09:05:29] --> VHP-01: DAT - max(_file_date) CSV sales = 2026-12-11 (kỳ vọng 2026-12-11)
+[2026-12-11 09:05:29] ########## GIAI DOAN khac-phuc
+[2026-12-11 09:05:43] trigger full_pipeline_DAG logical_date=2026-12-11T02:05:36+00:00 conf=None
+[2026-12-11 09:21:30] full_pipeline_DAG 2026-12-11T02:05:36+00:00: success sau 947 s
+[2026-12-11 09:22:18] === VHP-02 Khắc phục: sửa file rồi chạy lại
+[2026-12-11 09:24:04] SQL Lab loi (Locator.click: Timeout 20000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('Run')").first
+), chup ket qua Trino CLI thay the
+[2026-12-11 09:24:10] --> VHP-02: DAT - full_pipeline_DAG: success; bronze: success; silver: success; gold: success; tăng {'bronze.sales': 100, 'silver.sales': 100, 'gold.fact_sales': 100} (kỳ vọng 100/100/100); thư SUCCESS: 1.
+[2026-12-11 09:24:10] ########## GIAI DOAN smoke
+[2026-12-11 09:24:14] === GS-01 Thư cảnh báo khi task success
+[2026-12-11 09:24:19] trigger alert_smoke_test logical_date=2026-12-11T02:24:14+00:00 conf={'mode': 'success'}
+[2026-12-11 09:24:23] alert_smoke_test 2026-12-11T02:24:14+00:00: success sau 4 s
+[2026-12-11 09:24:48] --> GS-01: DAT - Lượt chạy success; 1 thư: ['[Lakehouse][SUCCESS] alert_smoke_test']
+[2026-12-11 09:24:48] === GS-02 Thư cảnh báo khi task failed
+[2026-12-11 09:24:53] trigger alert_smoke_test logical_date=2026-12-11T02:24:48+00:00 conf={'mode': 'failed'}
+[2026-12-11 09:24:57] alert_smoke_test 2026-12-11T02:24:48+00:00: failed sau 4 s
+[2026-12-11 09:25:25] --> GS-02: DAT - Lượt chạy failed; 2 thư: ['[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe', '[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe']
+[2026-12-11 09:25:25] === GS-03 Thư cảnh báo khi task killed
+[2026-12-11 09:25:29] trigger alert_smoke_test logical_date=2026-12-11T02:25:25+00:00 conf={'mode': 'killed'}
+[2026-12-11 09:25:33] alert_smoke_test 2026-12-11T02:25:25+00:00: failed sau 4 s
+[2026-12-11 09:26:01] --> GS-03: DAT - Lượt chạy failed; 2 thư: ['[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe', '[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe']
+[2026-12-11 09:26:05] ########## GIAI DOAN giam-sat
+[2026-12-11 09:26:05] === PL-12 Người dùng đọc kết quả Gold trên Superset
+[2026-12-11 09:27:20] SQL Lab loi (Locator.click: Timeout 20000ms exceeded.
+Call log:
+  - waiting for locator("button:has-text('Run')").first
+), chup ket qua Trino CLI thay the
+[2026-12-11 09:27:23] --> PL-12: DAT - 4 phân khúc: REPEAT 21179 khách, ONE_TIME 153983 khách, VIP 19464 khách, REGISTERED_ONLY 815720 khách
+[2026-12-11 09:27:23] === GS-08 Spark: worker sống, không ứng dụng FAILED
+[2026-12-11 09:27:29] --> GS-08: DAT - 45 ứng dụng Spark chạy xong trong kiểm thử, theo trạng thái {'FINISHED': 45}; worker không ALIVE: 0.
+[2026-12-11 09:27:29] === GS-09 Tài nguyên khi pipeline chạy
+[2026-12-11 09:27:30] --> GS-09: KHONG DAT - 169 mẫu; container chạm ≥ 90% mem_limit: ['minio', 'trino']; OOMKilled: không; cao nhất: trino 99%.
+[2026-12-11 09:27:30] === GS-10 Dữ liệu của các lô nằm trên MinIO
+[2026-12-11 09:27:36] --> GS-10: DAT - File parquet mới: bronze/sales: 7
+silver/sales: 7
+gold/fact_sales: 7
+[2026-12-11 09:28:02] ########## GIAI DOAN don-dep
+[2026-12-11 09:28:02] === VHP-03 Lùi lakehouse về snapshot trước kiểm thử
+[2026-12-11 09:28:52] --> VHP-03: KHONG DAT - Lùi 15 bảng; bảng lệch mốc (số dòng hoặc snapshot): ['bronze.customers', 'bronze.products', 'bronze.stores', 'bronze.sales', 'silver.customers', 'silver.products', 'silver.stores', 'silver.sales', 'gold.dim_customers', 'gold.dim_products', 'gold.dim_stores', 'gold.dim_date', 'gold.fact_sales', 'gold.agg_customer_segment'].
+[2026-12-11 09:28:52] === VHP-04 Dọn nguồn, file thử, cảnh báo và trả cấu hình
+[2026-12-11 09:32:20] --> VHP-04: DAT - Oracle về đúng số dòng mốc: True; xoá 9 file CSV thử; .env khôi phục: True; smtp_host = smtp.gmail.com.
+[2026-12-11 09:33:30] ########## GIAI DOAN don-dep
+[2026-12-11 09:33:30] === VHP-03 Lùi lakehouse về snapshot trước kiểm thử
+[2026-12-11 09:34:10] --> VHP-03: DAT - Lùi 1 bảng; bảng lệch mốc (số dòng hoặc snapshot): không.
+[2026-12-11 09:34:10] === VHP-04 Dọn nguồn, file thử, cảnh báo và trả cấu hình
+[2026-12-11 09:37:35] --> VHP-04: DAT - Oracle về đúng số dòng mốc: True; xoá 0 file CSV thử; .env khôi phục: True; smtp_host = smtp.gmail.com.
+[2026-12-11 09:39:20] Cham lai GS-06 -> KHONG DAT (thu 'Error occurred for Alert', tai hien: dataset 0 cot); sua nhan SQL loi ma PL-04/PL-13

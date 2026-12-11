@@ -1,0 +1,609 @@
+{
+  "thong_tin": {},
+  "cac_ca": [
+    {
+      "ma": "PL-01",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "DAG đúng trạng thái, không lỗi import",
+      "muc_dich": "Chỉ luồng chính (full_pipeline_DAG → bronze → silver → gold) được lập lịch, tránh 2 luồng cùng ghi 1 bảng.",
+      "mong_doi": "full_pipeline_DAG, bronze, silver, gold bật; 4 DAG theo bảng + alert_smoke_test tắt; không có lỗi import.",
+      "lenh": "airflow dags list -o json; airflow dags list-import-errors",
+      "thuc_te": "9 DAG; 4 DAG chính bật=True; DAG theo bảng + alert_smoke_test tắt=True; lỗi import: không",
+      "bang_chung": "# airflow dags list\nalert_smoke_test       is_paused=True\nbronze                 is_paused=False\ncustomers_pipeline     is_paused=True\nfull_pipeline_DAG      is_paused=False\ngold                   is_paused=False\nproducts_pipeline      is_paused=True\nsales_pipeline         is_paused=True\nsilver                 is_paused=False\nstores_pipeline        is_paused=True\n\n# airflow dags list-import-errors\nNo data found",
+      "anh": [
+        {
+          "file": "PL-01-danh-sach-dag.png",
+          "chu_thich": "Danh sách DAG trên Airflow (4 DAG chính bật, DAG theo bảng tắt)"
+        },
+        {
+          "file": "PL-01-lenh.png",
+          "chu_thich": "PL-01 – Trạng thái DAG và lỗi import"
+        }
+      ],
+      "luc": "2026-12-10 22:48:36",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 21
+    },
+    {
+      "ma": "PL-02",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Bộ 1 (dữ liệu sạch): chạy trọn full_pipeline_DAG",
+      "muc_dich": "Một lượt full_pipeline_DAG nạp dữ liệu mới của cả 2 nguồn qua đủ 3 tầng, đúng thứ tự, không lỗi.",
+      "mong_doi": "full_pipeline_DAG, bronze, silver, gold đều success; đúng 1 thư [SUCCESS] full_pipeline_DAG trong Mailpit, không có thư lỗi.",
+      "lenh": "docker exec -i oracle-db sqlplus < bo1-day-du/oracle.sql; chép 4 file data/<bảng>/2026-12-10.csv; airflow dags trigger full_pipeline_DAG",
+      "thuc_te": "full_pipeline_DAG: success; bronze: success; silver: success; gold: success; thời gian 1606 s; thư SUCCESS: 1, thư lỗi: 0.",
+      "bang_chung": "# Ghi Oracle bộ 1 (oracle.sql tự kiểm)\nBo 1 (Oracle): da ghi xong.\n\n# Trạng thái DAG và task\nfull_pipeline_DAG [success]\n    pipeline_completed               success\n    run_bronze                       success\n    run_gold                         success\n    run_silver                       success\nbronze [success]\n    csv.customers                    success\n    csv.products                     success\n    csv.sales                        success\n    csv.stores                       success\n    done                             success\n    oracle.customers                 success\n    oracle.products                  success\n    oracle.sales                     success\n    oracle.stores                    success\nsilver [success]\n    done                             success\n    silver_customers                 success\n    silver_products                  success\n    silver_sales                     success\n    silver_stores                    success\ngold [success]\n    done                             success\n    gold_agg_customer_segment        success\n    gold_dim_customers               success\n    gold_dim_date                    success\n    gold_dim_products                success\n    gold_dim_stores                  success\n    gold_fact_sales                  success\n\n# Thư trong Mailpit từ lúc trigger\n[Lakehouse][SUCCESS] full_pipeline_DAG",
+      "anh": [
+        {
+          "file": "PL-02-1-full-pipeline.png",
+          "chu_thich": "full_pipeline_DAG: run_bronze → run_silver → run_gold success"
+        },
+        {
+          "file": "PL-02-2-bronze.png",
+          "chu_thich": "DAG bronze: 8 task nạp (oracle/csv × 4 bảng) success"
+        },
+        {
+          "file": "PL-02-3-silver.png",
+          "chu_thich": "DAG silver: customers/products/stores → sales success"
+        },
+        {
+          "file": "PL-02-4-gold.png",
+          "chu_thich": "DAG gold: 4 dim → fact_sales → agg_customer_segment success"
+        },
+        {
+          "file": "PL-02-5-thu-success.png",
+          "chu_thich": "Thư [Lakehouse][SUCCESS] full_pipeline_DAG trong Mailpit"
+        }
+      ],
+      "luc": "2026-12-10 23:05:00",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 1771
+    },
+    {
+      "ma": "PL-03",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Bronze nạp đủ số dòng của 2 nguồn",
+      "muc_dich": "Chốt 1 (nguồn → Bronze): mọi dòng mới của Oracle (theo updated_at) và CSV (theo tên file) vào Bronze, không thiếu không thừa.",
+      "mong_doi": "etl_run_log lô Bronze: rows_written = customers 230/225, products 30/30, stores 5/7, sales 10.050/10.100 (csv/oracle); CSV 1 file mỗi bảng.",
+      "lenh": "SELECT ... FROM iceberg.audit.etl_run_log WHERE batch_code = <run_id> AND dag_id = 'bronze'",
+      "thuc_te": "Đúng 8/8 cặp bảng–nguồn so với ky-vong.md (customers 230/225, products 30/30, stores 5/7, sales 10.050/10.100)",
+      "bang_chung": "# etl_run_log của lô Bronze\nbang      | nguon  | status  | rows_written | source_file_count\n----------+--------+---------+--------------+------------------\ncustomers | csv    | SUCCESS | 230          | 1                \ncustomers | oracle | SUCCESS | 225          |                  \nproducts  | csv    | SUCCESS | 30           | 1                \nproducts  | oracle | SUCCESS | 30           |                  \nsales     | csv    | SUCCESS | 10050        | 1                \nsales     | oracle | SUCCESS | 10100        |                  \nstores    | csv    | SUCCESS | 5            | 1                \nstores    | oracle | SUCCESS | 7            |                  ",
+      "anh": [
+        {
+          "file": "PL-03-bronze-etl-run-log.png",
+          "chu_thich": "rows_written của lô Bronze theo bảng / nguồn"
+        }
+      ],
+      "luc": "2026-12-10 23:34:31",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 24
+    },
+    {
+      "ma": "PL-04",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Dòng gửi lặp: bản mới hơn thắng, không nhân đôi",
+      "muc_dich": "File CSV có 50 dòng lặp mã (bản sau mới hơn 1 giờ, quantity khác). Silver phải khử trùng theo khoá, giữ bản mới nhất.",
+      "mong_doi": "Bronze 10.050 dòng (giữ nguyên gốc); Silver 10.000 dòng, tổng quantity 49.773 (= giữ bản sau); 0 khoá trùng.",
+      "lenh": "Trino: đếm iceberg.bronze.sales (_source_file 2026-12-10.csv) và iceberg.silver.sales (đơn 81.000.001–81.003.254)",
+      "thuc_te": "Bronze 10050 dòng (quantity 50013); Silver 10000 dòng (quantity 49773); khoá trùng trong Silver: 0.",
+      "bang_chung": "# Bronze vs Silver sales CSV bộ 1\ntang                      | so_dong | tong_quantity\n--------------------------+---------+--------------\nbronze                    | 10050   | 50013        \nsilver                    | 10000   | 49773        \nsilver: so khoa trung | 0       | 0            ",
+      "anh": [
+        {
+          "file": "PL-04-dong-lap.png",
+          "chu_thich": "50 dòng gửi lặp: Bronze giữ 10.050 dòng, Silver còn 10.000 dòng, quantity 49.773"
+        }
+      ],
+      "luc": "2026-12-10 23:34:55",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 15
+    },
+    {
+      "ma": "PL-05",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "SCD2 bảng master: đổi thuộc tính tạo phiên bản mới",
+      "muc_dich": "Khách chuyển nhà / sản phẩm tăng giá / xoá mềm phải đóng bản cũ và mở bản mới, mỗi khoá đúng 1 bản hiện hành.",
+      "mong_doi": "Silver tăng: customers +455 (is_current +400), products +60 (+40), stores +12 (+10); DQ-06, DQ-07 PASS; 0 khoá có >1 bản hiện hành.",
+      "lenh": "Trino: số dòng trước/sau, dq_check_results, silver.customers theo customer_code",
+      "thuc_te": "Phần tăng (dòng / is_current): customers (455, 400), products (60, 40), stores (12, 10) (kỳ vọng 455/400, 60/40, 12/10); DQ-06/07: lakehouse.gold.agg_customer_segment DQ-06 PASS, lakehouse.gold.dim_customers DQ-06 PASS, lakehouse.gold.dim_products DQ-06 PASS, lakehouse.gold.dim_stores DQ-06 PASS, lakehouse.gold.fact_sales DQ-06 PASS, lakehouse.silver.customers DQ-06 PASS, lakehouse.silver.customers DQ-07 PASS, lakehouse.silver.products DQ-06 PASS, lakehouse.silver.products DQ-07 PASS, lakehouse.silver.sales DQ-06 PASS, lakehouse.silver.stores DQ-06 PASS, lakehouse.silver.stores DQ-07 PASS; khoá có >1 bản hiện hành: 0.",
+      "bang_chung": "# Phần tăng thêm (dòng, is_current) theo bảng\n{\"customers\": [455, 400], \"products\": [60, 40], \"stores\": [12, 10]}\n\n# dq_check_results DQ-06/DQ-07 của lô\ntable_name                          | rule_code | status | rows_failed\n------------------------------------+-----------+--------+------------\nlakehouse.gold.agg_customer_segment | DQ-06     | PASS   | 0          \nlakehouse.gold.dim_customers        | DQ-06     | PASS   | 0          \nlakehouse.gold.dim_products         | DQ-06     | PASS   | 0          \nlakehouse.gold.dim_stores           | DQ-06     | PASS   | 0          \nlakehouse.gold.fact_sales           | DQ-06     | PASS   | 0          \nlakehouse.silver.customers          | DQ-06     | PASS   | 0          \nlakehouse.silver.customers          | DQ-07     | PASS   | 0          \nlakehouse.silver.products           | DQ-06     | PASS   | 0          \nlakehouse.silver.products           | DQ-07     | PASS   | 0          \nlakehouse.silver.sales              | DQ-06     | PASS   | 0          \nlakehouse.silver.stores             | DQ-06     | PASS   | 0          \nlakehouse.silver.stores             | DQ-07     | PASS   | 0          \n\n# Ví dụ khách chuyển nhà (2 phiên bản)\ncustomer_code | valid_from | valid_to | is_current | is_deleted | city\n--------------+------------+----------+------------+------------+-----\n\n# Khoá có hơn 1 bản hiện hành\nkhoa_co_2_ban_hien_hanh\n-----------------------\n0                      ",
+      "anh": [
+        {
+          "file": "PL-05-1-scd2-vi-du.png",
+          "chu_thich": "Khách chuyển nhà: bản cũ đóng (valid_to, is_current=false), bản mới hiện hành"
+        },
+        {
+          "file": "PL-05-2-dq07.png",
+          "chu_thich": "DQ-06 (trùng khoá) và DQ-07 (1 bản hiện hành) của lô: PASS"
+        }
+      ],
+      "luc": "2026-12-10 23:35:11",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 93
+    },
+    {
+      "ma": "PL-06",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Gold khớp Silver (đối soát số dòng và quantity)",
+      "muc_dich": "Chốt 3 (Silver → Gold): star schema nhận đủ dữ liệu, fact khớp Silver theo nguồn.",
+      "mong_doi": "dim_customers +400, dim_products +40, dim_stores +10, fact_sales +20.000, agg +400; quantity csv +49.773, oracle +50.458; Silver = Gold toàn bảng; mọi kiểm tra Gold PASS.",
+      "lenh": "Trino: số dòng trước/sau, đối soát silver.sales ↔ gold.fact_sales, dq_check_results layer gold",
+      "thuc_te": "Gold tăng {'dim_customers': 400, 'dim_products': 40, 'dim_stores': 10, 'fact_sales': 20000, 'agg_customer_segment': 400} (kỳ vọng {'dim_customers': 400, 'dim_products': 40, 'dim_stores': 10, 'fact_sales': 20000, 'agg_customer_segment': 400}); quantity (silver, gold): {'csv': (49773, 49773), 'oracle': (50458, 50458)} (kỳ vọng csv 49.773, oracle 50.458); toàn bảng Silver↔Gold khớp: True; kiểm tra Gold: DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-06 PASS, DQ-08 PASS, DQ-08 PASS.",
+      "bang_chung": "# Phần tăng Gold\n{\"dim_customers\": 400, \"dim_products\": 40, \"dim_stores\": 10, \"fact_sales\": 20000, \"agg_customer_segment\": 400}\n\n# Phần tăng tổng quantity (silver, gold) theo nguồn\n{\"csv\": [49773, 49773], \"oracle\": [50458, 50458]}\n\n# dq_check_results tầng gold của lô\ntable_name                          | rule_code | status | expected_value | actual_value\n------------------------------------+-----------+--------+----------------+-------------\nlakehouse.gold.agg_customer_segment | DQ-06     | PASS   |                | 0           \nlakehouse.gold.agg_customer_segment | DQ-08     | PASS   | 1010246        | 1010246     \nlakehouse.gold.dim_customers        | DQ-06     | PASS   |                | 0           \nlakehouse.gold.dim_customers        | DQ-08     | PASS   | 1010246        | 1010246     \nlakehouse.gold.dim_products         | DQ-06     | PASS   |                | 0           \nlakehouse.gold.dim_products         | DQ-08     | PASS   | 34325          | 34325       \nlakehouse.gold.dim_stores           | DQ-06     | PASS   |                | 0           \nlakehouse.gold.dim_stores           | DQ-08     | PASS   | 609            | 609         \nlakehouse.gold.fact_sales           | DQ-06     | PASS   |                | 0           \nlakehouse.gold.fact_sales           | DQ-08     | PASS   | 1020000        | 1020000     \nlakehouse.gold.fact_sales           | DQ-08     | PASS   | 4233584        | 4233584     \n\n# Đối soát toàn bảng Silver sales ↔ Gold fact_sales\nnguon  | silver_dong | gold_dong | silver_qty | gold_qty\n-------+-------------+-----------+------------+---------\ncsv    | 487908      | 487908    | 2615740    | 2615740 \noracle | 532092      | 532092    | 1617844    | 1617844 ",
+      "anh": [
+        {
+          "file": "PL-06-1-doi-soat.png",
+          "chu_thich": "Đối soát Silver sales ↔ Gold fact_sales theo nguồn: số dòng và tổng quantity khớp"
+        },
+        {
+          "file": "PL-06-2-dq-gold.png",
+          "chu_thich": "Kiểm tra cả bảng tầng Gold của lô (DQ-08 đối soát)"
+        }
+      ],
+      "luc": "2026-12-10 23:36:44",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 30
+    },
+    {
+      "ma": "PL-07",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Nhật ký vận hành đầy đủ cho cả lô",
+      "muc_dich": "Mỗi task Spark ghi 1 dòng etl_run_log có batch_code = run_id, để truy vết theo lần chạy.",
+      "mong_doi": "Mọi task success có dòng etl_run_log, status SUCCESS/SKIPPED; dq_check_results không có FAIL; quarantine +0.",
+      "lenh": "SELECT ... FROM iceberg.audit.etl_run_log / dq_check_results WHERE batch_code = <run_id>",
+      "thuc_te": "18 dòng nhật ký cho 18 task chạy; task thiếu nhật ký: không; dòng FAILED: 0; kiểm tra DQ FAIL: 0; quarantine tăng 0.",
+      "bang_chung": "# etl_run_log của lô\ndag_id | task_id                   | lan | nguon   | target_table                        | load_mode   | rows_read | rows_written | status \n-------+---------------------------+-----+---------+-------------------------------------+-------------+-----------+--------------+--------\nbronze | oracle.customers          | 1   | oracle  | lakehouse.bronze.customers          | incremental | 225       | 225          | SUCCESS\nbronze | oracle.products           | 1   | oracle  | lakehouse.bronze.products           | incremental | 30        | 30           | SUCCESS\nbronze | oracle.stores             | 1   | oracle  | lakehouse.bronze.stores             | incremental | 7         | 7            | SUCCESS\nbronze | oracle.sales              | 1   | oracle  | lakehouse.bronze.sales              | incremental | 10100     | 10100        | SUCCESS\nbronze | csv.customers             | 1   | csv     | lakehouse.bronze.customers          | incremental | 230       | 230          | SUCCESS\nbronze | csv.products              | 1   | csv     | lakehouse.bronze.products           | incremental | 30        | 30           | SUCCESS\nbronze | csv.stores                | 1   | csv     | lakehouse.bronze.stores             | incremental | 5         | 5            | SUCCESS\nbronze | csv.sales                 | 1   | csv     | lakehouse.bronze.sales              | incremental | 10050     | 10050        | SUCCESS\nsilver | silver_customers          | 1   | iceberg | lakehouse.silver.customers          | merge       | 455       | 510          | SUCCESS\nsilver | silver_products           | 1   | iceberg | lakehouse.silver.products           | merge       | 60        | 80           | SUCCESS\nsilver | silver_stores             | 1   | iceberg | lakehouse.silver.stores             | merge       | 12        | 14           | SUCCESS\nsilver | silver_sales              | 1   | iceberg | lakehouse.silver.sales              | merge       | 20150     | 20100        | SUCCESS\ngold   | gold_dim_products         | 1   | iceberg | lakehouse.gold.dim_products         | upsert      | 34325     | 60           | SUCCESS\ngold   | gold_dim_stores           | 1   | iceberg | lakehouse.gold.dim_stores           | upsert      | 609       | 12           | SUCCESS\ngold   | gold_dim_date             | 1   | iceberg | lakehouse.gold.dim_date             | upsert      | 7305      | 0            | SKIPPED\ngold   | gold_dim_customers        | 1   | iceberg | lakehouse.gold.dim_customers        | upsert      | 1010246   | 455          | SUCCESS\ngold   | gold_fact_sales           | 1   | iceberg | lakehouse.gold.fact_sales           | merge       | 20100     | 20100        | SUCCESS\ngold   | gold_agg_customer_segment | 1   | iceberg | lakehouse.gold.agg_customer_segment | upsert      | 1010246   | 745          | SUCCESS\n\n# dq_check_results của lô\nlayer  | status | so_kiem_tra\n-------+--------+------------\ngold   | PASS   | 11         \nsilver | PASS   | 11         ",
+      "anh": [
+        {
+          "file": "PL-07-etl-run-log.png",
+          "chu_thich": "Nhật ký etl_run_log của cả lô (batch_code = run_id)"
+        }
+      ],
+      "luc": "2026-12-10 23:37:15",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 17
+    },
+    {
+      "ma": "PL-08",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Chạy lại khi không có dữ liệu mới (idempotent)",
+      "muc_dich": "Lượt chạy tự động hằng ngày không có file / dòng mới không được nạp lại, không nhân đôi dữ liệu.",
+      "mong_doi": "full_pipeline_DAG success; mọi task nạp Bronze Skipped (exit 99); số dòng mọi bảng không đổi.",
+      "lenh": "airflow dags trigger full_pipeline_DAG (không chép thêm file)",
+      "thuc_te": "full_pipeline_DAG: success; bronze: success; silver: success; gold: success; task Bronze: ['skipped']; bảng thay đổi số dòng: không.",
+      "bang_chung": "# Trạng thái DAG và task\nfull_pipeline_DAG [success]\n    pipeline_completed               success\n    run_bronze                       success\n    run_gold                         success\n    run_silver                       success\nbronze [success]\n    csv.customers                    skipped\n    csv.products                     skipped\n    csv.sales                        skipped\n    csv.stores                       skipped\n    done                             success\n    oracle.customers                 skipped\n    oracle.products                  skipped\n    oracle.sales                     skipped\n    oracle.stores                    skipped\nsilver [success]\n    done                             success\n    silver_customers                 success\n    silver_products                  success\n    silver_sales                     success\n    silver_stores                    success\ngold [success]\n    done                             success\n    gold_agg_customer_segment        success\n    gold_dim_customers               success\n    gold_dim_date                    success\n    gold_dim_products                success\n    gold_dim_stores                  success\n    gold_fact_sales                  success\n\n# Phần tăng số dòng các bảng\n{\"bronze.customers\": 0, \"bronze.products\": 0, \"bronze.stores\": 0, \"bronze.sales\": 0, \"silver.customers\": 0, \"silver.products\": 0, \"silver.stores\": 0, \"silver.sales\": 0, \"gold.dim_customers\": 0, \"gold.dim_products\": 0, \"gold.dim_stores\": 0, \"gold.dim_date\": 0, \"gold.fact_sales\": 0, \"gold.agg_customer_segment\": 0, \"quarantine.silver_rejects\": 0}\n\n# etl_run_log của lô\ndag_id | task_id                   | lan | nguon   | target_table                        | load_mode   | rows_read | rows_written | status \n-------+---------------------------+-----+---------+-------------------------------------+-------------+-----------+--------------+--------\nbronze | oracle.customers          | 1   | oracle  | lakehouse.bronze.customers          | incremental | 0         | 0            | SKIPPED\nbronze | oracle.products           | 1   | oracle  | lakehouse.bronze.products           | incremental | 0         | 0            | SKIPPED\nbronze | oracle.stores             | 1   | oracle  | lakehouse.bronze.stores             | incremental | 0         | 0            | SKIPPED\nbronze | oracle.sales              | 1   | oracle  | lakehouse.bronze.sales              | incremental | 0         | 0            | SKIPPED\nbronze | csv.customers             | 1   | csv     | lakehouse.bronze.customers          | incremental | 0         | 0            | SKIPPED\nbronze | csv.sales                 | 1   | csv     | lakehouse.bronze.sales              | incremental | 0         | 0            | SKIPPED\nbronze | csv.products              | 1   | csv     | lakehouse.bronze.products           | incremental | 0         | 0            | SKIPPED\nbronze | csv.stores                | 1   | csv     | lakehouse.bronze.stores             | incremental | 0         | 0            | SKIPPED\nsilver | silver_customers          | 1   | iceberg | lakehouse.silver.customers          | merge       | 0         | 0            | SKIPPED\nsilver | silver_products           | 1   | iceberg | lakehouse.silver.products           | merge       | 0         | 0            | SKIPPED\nsilver | silver_stores             | 1   | iceberg | lakehouse.silver.stores             | merge       | 0         | 0            | SKIPPED\nsilver | silver_sales              | 1   | iceberg | lakehouse.silver.sales              | merge       | 0         | 0            | SKIPPED\ngold   | gold_dim_products         | 1   | iceberg | lakehouse.gold.dim_products         | upsert      | 34325     | 0            | SKIPPED\ngold   | gold_dim_date             | 1   | iceberg | lakehouse.gold.dim_date             | upsert      | 7305      | 0            | SKIPPED\ngold   | gold_dim_stores           | 1   | iceberg | lakehouse.gold.dim_stores           | upsert      | 609       | 0            | SKIPPED\ngold   | gold_dim_customers        | 1   | iceberg | lakehouse.gold.dim_customers        | upsert      | 1010246   | 0            | SKIPPED\ngold   | gold_fact_sales           | 1   | iceberg | lakehouse.gold.fact_sales           | merge       | 0         | 0            | SKIPPED\ngold   | gold_agg_customer_segment | 1   | iceberg | lakehouse.gold.agg_customer_segment | upsert      | 1010246   | 0            | SKIPPED",
+      "anh": [
+        {
+          "file": "PL-08-1-bronze-skipped.png",
+          "chu_thich": "Không có dữ liệu mới: 8 task nạp Bronze Skipped (mã thoát 99)"
+        },
+        {
+          "file": "PL-08-2-etl-skipped.png",
+          "chu_thich": "etl_run_log: lô chạy lại ghi SKIPPED, rows_written = 0 – kết quả qua Trino CLI"
+        }
+      ],
+      "luc": "2026-12-11 00:56:37",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 96
+    },
+    {
+      "ma": "PL-09",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Bộ 2 (dòng lỗi): tách đúng vào quarantine, pipeline vẫn chạy",
+      "muc_dich": "Dòng vi phạm luật DQ-01 (thiếu), DQ-02 (miền giá trị), DQ-03 (giá vốn > giá bán), DQ-05 (khoá ngoại) bị tách ra, dòng tốt vẫn vào.",
+      "mong_doi": "Pipeline success; quarantine +1.466 (master 16, sales 1.450: DQ-01 300, DQ-02 550, DQ-05 600); Silver sales +3.300, quantity +16.377.",
+      "lenh": "oracle.sql + 4 file 2026-12-11.csv bộ 2; airflow dags trigger full_pipeline_DAG",
+      "thuc_te": "full_pipeline_DAG: success; bronze: success; silver: success; gold: success; quarantine +1466 (kỳ vọng 1.466); sales theo mã {'DQ-01': 300, 'DQ-02': 550, 'DQ-05': 600} (kỳ vọng DQ-01 300, DQ-02 550, DQ-05 600); Silver sales +3300 (kỳ vọng 3.300), quantity +16377 (kỳ vọng 16.377).",
+      "bang_chung": "# Ghi Oracle bộ 2\nBo 2 (Oracle): da ghi xong.\n\n# Trạng thái DAG\nfull_pipeline_DAG: success; bronze: success; silver: success; gold: success\n\n# Quarantine của lô theo bảng / nguồn / mã lỗi\nbang      | nguon  | ma_loi | so_dong\n----------+--------+--------+--------\ncustomers | csv    | DQ-01  | 4      \ncustomers | oracle | DQ-01  | 2      \nproducts  | csv    | DQ-01  | 1      \nproducts  | csv    | DQ-02  | 2      \nproducts  | csv    | DQ-03  | 1      \nproducts  | oracle | DQ-02  | 1      \nproducts  | oracle | DQ-03  | 1      \nsales     | csv    | DQ-01  | 300    \nsales     | csv    | DQ-02  | 400    \nsales     | csv    | DQ-05  | 500    \nsales     | oracle | DQ-02  | 150    \nsales     | oracle | DQ-05  | 100    \nstores    | csv    | DQ-01  | 1      \nstores    | csv    | DQ-02  | 1      \nstores    | oracle | DQ-01  | 1      \nstores    | oracle | DQ-02  | 1      ",
+      "anh": [
+        {
+          "file": "PL-09-1-quarantine.png",
+          "chu_thich": "Quarantine của lô bộ 2 theo bảng, nguồn, mã lỗi"
+        },
+        {
+          "file": "PL-09-2-silver.png",
+          "chu_thich": "DAG silver vẫn success: dòng lỗi bị tách, không làm task Failed"
+        }
+      ],
+      "luc": "2026-12-11 01:24:46",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 39
+    },
+    {
+      "ma": "PL-10",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Bộ 3 (file thiếu cột): pipeline dừng đúng chỗ",
+      "muc_dich": "File nguồn sai cấu trúc phải làm Bronze lỗi (sau 1 lần thử lại) và chặn Silver/Gold, không ghi nửa chừng.",
+      "mong_doi": "bronze › csv.sales failed (try 2); run_silver, run_gold upstream_failed; 2 dòng etl_run_log FAILED; Bronze sales +0.",
+      "lenh": "chép bo3-loi-pipeline/csv/sales/2026-12-12.csv; airflow dags trigger full_pipeline_DAG",
+      "thuc_te": "full_pipeline_DAG: failed; bronze: failed; silver: None; gold: None; csv.sales = failed (2 lần thử, theo etl_run_log); run_silver = upstream_failed, run_gold = upstream_failed; etl_run_log FAILED: 2 dòng; Bronze sales thêm 0 dòng.",
+      "bang_chung": "# Trạng thái DAG và task\nfull_pipeline_DAG [failed]\n    pipeline_completed               upstream_failed\n    run_bronze                       failed\n    run_gold                         upstream_failed\n    run_silver                       upstream_failed\nbronze [failed]\n    csv.customers                    skipped\n    csv.products                     skipped\n    csv.sales                        failed\n    csv.stores                       skipped\n    done                             upstream_failed\n    oracle.customers                 skipped\n    oracle.products                  skipped\n    oracle.sales                     skipped\n    oracle.stores                    skipped\nsilver [None]\ngold [None]\n\n# etl_run_log FAILED\ndag_id | task_id   | lan | nguon | target_table           | load_mode   | rows_read | rows_written | status\n-------+-----------+-----+-------+------------------------+-------------+-----------+--------------+-------\nbronze | csv.sales | 1   | csv   | lakehouse.bronze.sales | incremental |           |              | FAILED\nbronze | csv.sales | 2   | csv   | lakehouse.bronze.sales | incremental |           |              | FAILED\n\n# Thông báo lỗi\ntry_number | loi                                                                                                                                                             \n-----------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------\n1          | AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column or function parameter with name `quantity` cannot be resolved. Did you mean one of the following\n2          | AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column or function parameter with name `quantity` cannot be resolved. Did you mean one of the following",
+      "anh": [
+        {
+          "file": "PL-10-1-full.png",
+          "chu_thich": "full_pipeline_DAG: run_bronze failed → run_silver, run_gold upstream_failed"
+        },
+        {
+          "file": "PL-10-2-bronze.png",
+          "chu_thich": "DAG bronze: csv.sales failed, các task nạp khác skipped"
+        }
+      ],
+      "luc": "2026-12-11 09:03:10",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 40
+    },
+    {
+      "ma": "PL-11",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Xử lý lại một ngày đã nạp (from_date/to_date)",
+      "muc_dich": "Khi nguồn sửa dữ liệu cũ, vận hành chạy lại 1 khoảng ngày bằng conf; Silver/Gold không được nhân đôi.",
+      "mong_doi": "8 task Bronze load_mode = reload, SUCCESS; Bronze ghi thêm bản đọc lại; Silver, Gold, quarantine không đổi số dòng.",
+      "lenh": "airflow dags trigger full_pipeline_DAG -c '{\"from_date\":\"2026-12-10\",\"to_date\":\"2026-12-10\"}'",
+      "thuc_te": "full_pipeline_DAG: success; bronze: success; silver: success; gold: success; 8/8 task Bronze load_mode=reload; Bronze ghi thêm 20677 dòng (đúng thiết kế: Bronze chỉ ghi thêm); Silver/Gold/quarantine thay đổi: không.",
+      "bang_chung": "# Trạng thái DAG và task\nfull_pipeline_DAG [success]\n    pipeline_completed               success\n    run_bronze                       success\n    run_gold                         success\n    run_silver                       success\nbronze [success]\n    csv.customers                    success\n    csv.products                     success\n    csv.sales                        success\n    csv.stores                       success\n    done                             success\n    oracle.customers                 success\n    oracle.products                  success\n    oracle.sales                     success\n    oracle.stores                    success\nsilver [success]\n    done                             success\n    silver_customers                 success\n    silver_products                  success\n    silver_sales                     success\n    silver_stores                    success\ngold [success]\n    done                             success\n    gold_agg_customer_segment        success\n    gold_dim_customers               success\n    gold_dim_date                    success\n    gold_dim_products                success\n    gold_dim_stores                  success\n    gold_fact_sales                  success\n\n# etl_run_log Bronze của lô xử lý lại\ndag_id | task_id          | nguon  | target_table               | load_mode | watermark_from | watermark_to | rows_written | status \n-------+------------------+--------+----------------------------+-----------+----------------+--------------+--------------+--------\nbronze | csv.customers    | csv    | lakehouse.bronze.customers | reload    | 2026-12-10     | 2026-12-10   | 230          | SUCCESS\nbronze | csv.products     | csv    | lakehouse.bronze.products  | reload    | 2026-12-10     | 2026-12-10   | 30           | SUCCESS\nbronze | csv.sales        | csv    | lakehouse.bronze.sales     | reload    | 2026-12-10     | 2026-12-10   | 10050        | SUCCESS\nbronze | csv.stores       | csv    | lakehouse.bronze.stores    | reload    | 2026-12-10     | 2026-12-10   | 5            | SUCCESS\nbronze | oracle.customers | oracle | lakehouse.bronze.customers | reload    | 2026-12-10     | 2026-12-10   | 225          | SUCCESS\nbronze | oracle.products  | oracle | lakehouse.bronze.products  | reload    | 2026-12-10     | 2026-12-10   | 30           | SUCCESS\nbronze | oracle.sales     | oracle | lakehouse.bronze.sales     | reload    | 2026-12-10     | 2026-12-10   | 10100        | SUCCESS\nbronze | oracle.stores    | oracle | lakehouse.bronze.stores    | reload    | 2026-12-10     | 2026-12-10   | 7            | SUCCESS\n\n# Phần tăng số dòng các bảng\n{\"bronze.customers\": 455, \"bronze.products\": 60, \"bronze.stores\": 12, \"bronze.sales\": 20150, \"silver.customers\": 0, \"silver.products\": 0, \"silver.stores\": 0, \"silver.sales\": 0, \"gold.dim_customers\": 0, \"gold.dim_products\": 0, \"gold.dim_stores\": 0, \"gold.dim_date\": 0, \"gold.fact_sales\": 0, \"gold.agg_customer_segment\": 0, \"quarantine.silver_rejects\": 0}",
+      "anh": [
+        {
+          "file": "PL-11-1-reload.png",
+          "chu_thich": "Bronze xử lý lại 10/12: load_mode = reload, mốc 2026-12-10 → 2026-12-10"
+        },
+        {
+          "file": "PL-11-2-full.png",
+          "chu_thich": "full_pipeline_DAG chạy với conf from_date/to_date"
+        }
+      ],
+      "luc": "2026-12-11 00:37:09",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 34
+    },
+    {
+      "ma": "PL-12",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Người dùng đọc kết quả Gold trên Superset",
+      "muc_dich": "Đầu ra cuối của pipeline phải dùng được ở công cụ người dùng.",
+      "mong_doi": "SQL Lab chạy truy vấn mẫu trên gold.agg_customer_segment, trả các phân khúc VIP/REPEAT/ONE_TIME/REGISTERED_ONLY.",
+      "lenh": "Superset SQL Lab, database Trino - Iceberg",
+      "thuc_te": "4 phân khúc: REPEAT 21179 khách, ONE_TIME 153983 khách, VIP 19464 khách, REGISTERED_ONLY 815720 khách",
+      "bang_chung": "# Truy vấn mẫu trong hướng dẫn người dùng (docs/10)\ncustomer_segment | so_khach | doanh_thu_usd\n-----------------+----------+--------------\nREPEAT           | 21179    | 1838923070.39\nONE_TIME         | 153983   | 772592453.05 \nVIP              | 19464    | 653890646.56 \nREGISTERED_ONLY  | 815720   | 0.00         ",
+      "anh": [
+        {
+          "file": "PL-12-sqllab-gold.png",
+          "chu_thich": "Người dùng đọc Gold qua Superset SQL Lab (kết nối Trino → Iceberg) – kết quả qua Trino CLI"
+        }
+      ],
+      "luc": "2026-12-11 09:26:05",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 77
+    },
+    {
+      "ma": "PL-13",
+      "nhom": "Pipeline dữ liệu",
+      "ten": "Luật DQ-04 (ngày tương lai) và chuỗi rỗng",
+      "muc_dich": "Kiểm các ca bộ 2 cố ý đưa vào mà luật hiện tại có thể bỏ sót.",
+      "mong_doi": "Theo quy tắc nghiệp vụ: 30 dòng sales order_date 2027-01-15 bị DQ-04 chặn; tên/state toàn dấu cách bị DQ-01 chặn (0 dòng lọt).",
+      "lenh": "Trino: silver.sales order_date > current_date; silver.products / stores trim(cột) = ''",
+      "thuc_te": "Lọt vào Silver/Gold: stores.state toan dau cach = 1, sales order_date > hom nay = 30, products.product_name toan dau cach = 1. DQ-04 có trong dq_rules.yaml nhưng chưa bảng nào khai báo; products/stores chỉ TRIM (ra chuỗi rỗng, không phải NULL) nên qua DQ-01.",
+      "bang_chung": "# Dòng lẽ ra phải bị chặn nhưng đã vào Silver\nca_lot                                  | so_dong\n----------------------------------------+--------\nstores.state toan dau cach          | 1      \nsales order_date > hom nay             | 30     \nproducts.product_name toan dau cach | 1      ",
+      "anh": [
+        {
+          "file": "PL-13-ca-lot.png",
+          "chu_thich": "Ca lọt: ngày tương lai (DQ-04 chưa có luật) và chuỗi toàn dấu cách – kết quả qua Trino CLI"
+        }
+      ],
+      "luc": "2026-12-11 01:25:26",
+      "ket_qua": "KHONG DAT",
+      "thoi_gian_giay": 80
+    },
+    {
+      "ma": "GS-01",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Thư cảnh báo khi task success",
+      "muc_dich": "Kiểm riêng đường gửi thư của Airflow (callback → SMTP → hộp thư) không cần chạy pipeline thật.",
+      "mong_doi": "Thư: [SUCCESS] alert_smoke_test; lượt chạy success.",
+      "lenh": "airflow dags trigger alert_smoke_test -c '{\"mode\": \"success\"}'",
+      "thuc_te": "Lượt chạy success; 1 thư: ['[Lakehouse][SUCCESS] alert_smoke_test']",
+      "bang_chung": "# Trạng thái lượt chạy\nsuccess sau 4 s\n\n# Thư nhận được\n[Lakehouse][SUCCESS] alert_smoke_test",
+      "anh": [
+        {
+          "file": "GS-01-1-thu.png",
+          "chu_thich": "Thư '[Lakehouse][SUCCESS] alert_smoke_test'"
+        }
+      ],
+      "luc": "2026-12-11 09:24:14",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 33
+    },
+    {
+      "ma": "GS-02",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Thư cảnh báo khi task failed",
+      "muc_dich": "Kiểm riêng đường gửi thư của Airflow (callback → SMTP → hộp thư) không cần chạy pipeline thật.",
+      "mong_doi": "Thư: [LỖI KỸ THUẬT] alert_smoke_test › probe + [DỪNG] alert_smoke_test; lượt chạy failed.",
+      "lenh": "airflow dags trigger alert_smoke_test -c '{\"mode\": \"failed\"}'",
+      "thuc_te": "Lượt chạy failed; 2 thư: ['[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe', '[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe']",
+      "bang_chung": "# Trạng thái lượt chạy\nfailed sau 4 s\n\n# Thư nhận được\n[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe\n[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe",
+      "anh": [
+        {
+          "file": "GS-02-1-thu.png",
+          "chu_thich": "Thư '[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe'"
+        },
+        {
+          "file": "GS-02-2-thu.png",
+          "chu_thich": "Thư '[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe'"
+        }
+      ],
+      "luc": "2026-12-11 09:24:48",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 36
+    },
+    {
+      "ma": "GS-03",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Thư cảnh báo khi task killed",
+      "muc_dich": "Kiểm riêng đường gửi thư của Airflow (callback → SMTP → hộp thư) không cần chạy pipeline thật.",
+      "mong_doi": "Thư: [LỖI KỸ THUẬT] alert_smoke_test › probe + [DỪNG] alert_smoke_test; lượt chạy failed.",
+      "lenh": "airflow dags trigger alert_smoke_test -c '{\"mode\": \"killed\"}'",
+      "thuc_te": "Lượt chạy failed; 2 thư: ['[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe', '[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe']",
+      "bang_chung": "# Trạng thái lượt chạy\nfailed sau 4 s\n\n# Thư nhận được\n[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe\n[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe",
+      "anh": [
+        {
+          "file": "GS-03-1-thu.png",
+          "chu_thich": "Thư '[Lakehouse][DỪNG] alert_smoke_test dừng ở tầng probe'"
+        },
+        {
+          "file": "GS-03-2-thu.png",
+          "chu_thich": "Thư '[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe'"
+        }
+      ],
+      "luc": "2026-12-11 09:25:25",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 36
+    },
+    {
+      "ma": "GS-04",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Thư lỗi kỹ thuật đủ thông tin, link mở đúng log",
+      "muc_dich": "Người trực nhận thư phải biết ngay task nào, bảng nào, lỗi gì, ai xử lý, bấm link xem log.",
+      "mong_doi": "Đúng 1 thư (lần thử cuối) có lần thử 2/2, bảng lakehouse.bronze.sales, người phụ trách, SQL kiểm tra, link log http://localhost:8083.",
+      "lenh": "Mailpit API /api/v1/messages; mở link trong thư bằng trình duyệt",
+      "thuc_te": "1 thư lỗi kỹ thuật (lần thử 1 không gửi); thiếu thông tin: không; link: ['http://localhost:8083/dags/bronze/grid?dag_run_id=manual__2026-12-11T01%3A52%3A16%2B00%3A00&task_id=csv.sales&map_index=-1&tab=logs']",
+      "bang_chung": "# Thư trong Mailpit từ lúc trigger\n[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze\n[Lakehouse][LỖI KỸ THUẬT] bronze › csv.sales: lakehouse.bronze.sales (nguồn csv)\n\n# Nội dung thư (văn bản)\nLượt chạy\n---------\n\nDAG bronze Status FAILED Run ID manual__2026-12-11T01:52:16+00:00 Batch manual__2026-12-11T01:52:16+00:00 Bắt đầu 08:52:29 11/12/2026 (giờ VN)\n\nTask lỗi\n--------\n\nTask csv.sales Bảng xử lý lakehouse.bronze.sales (nguồn csv) Loại lỗi LỖI KỸ THUẬT: Job lỗi (mất kết nối, hết bộ nhớ, file nguồn sai cấu trúc...), đã tự thử lại theo retries Lần thử 2/2 Lỗi spark-submit thoát mã 1: xem chi tiết trong log của task Log của task http://localhost:8083/dags/bronze/grid?dag_run_id=manual__2026-12-11T01%3A52%3A16%2B00%3A00&task_id=csv.sales&map_index=-1&tab=logs\n\nTrạng thái dữ liệu\n------------------\n\nBảng của task lỗi Không thêm dòng nào (Iceberg chỉ ghi khi commit xong), mốc nạp giữ nguyên Bảng khác Bảng đã nạp xong trước đó vẫn giữ, lần chạy sau không nạp trùng Tầng sau Silver / Gold không chạy: dữ liệu báo cáo giữ như lượt trước\n\nPhụ trách xử lý\n---------------\n\nMức độ HIGH Owner Data Engineer - Ingestion Người phối hợp DataOps / Source Owner (Oracle DBA, bên gửi file CSV) Người điều phối Data Engineering Lead Trạng thái Pending Investigation (người nhận cập nhật trạng thái ở kênh xử lý sự cố)\n\nViệc cần làm\n------------\n\n* Mở 'Log của task', tìm dòng ERROR / Traceback đầu tiên.\n* Kiểm tra trạng thái dữ liệu (mục trên) trước khi chạy lại.\n* Sửa nguyên nhân rồi Clear task, hoặc trigger lại full_pipeline_DAG.\n* Hướng dẫn: docs/07-xu-ly-su-co.md\n\nKiểm tra nhanh (Superset SQL Lab)\n---------------------------------\n\nSELECT target_table, source_system, task_id, try_number, status, error_message\nFROM iceberg.audit.etl_run_log\nWHERE batch_code = 'manual__2026-12-11T01:52:16+00:00' AND status = 'FAILED';\n\n-- Snapshot gần nhất của bảng (dòng đầu = snapshot đang dùng)\nSELECT snapshot_id, made_current_at FROM iceberg.bronze.\"sales$history\"\nORDER BY made_current_at DESC LIMIT 3\n\n# Link trong thư\nhttp://localhost:8083/dags/bronze/grid?dag_run_id=manual__2026-12-11T01%3A52%3A16%2B00%3A00&task_id=csv.sales&map_index=-1&tab=logs",
+      "anh": [
+        {
+          "file": "GS-04-1-thu-loi.png",
+          "chu_thich": "Thư [Lakehouse][LỖI KỸ THUẬT] bronze › csv.sales"
+        },
+        {
+          "file": "GS-04-2-mo-link-log.png",
+          "chu_thich": "Bấm link trong thư: mở đúng log task csv.sales trên Airflow (lỗi thiếu cột quantity)"
+        }
+      ],
+      "luc": "2026-12-11 09:03:50",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 14
+    },
+    {
+      "ma": "GS-05",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Thư [DỪNG] của full_pipeline_DAG ghi đúng tầng",
+      "muc_dich": "Một thư tóm tắt ở cấp luồng chính để quản lý biết dữ liệu hôm nay dừng ở đâu.",
+      "mong_doi": "1 thư '[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze', nêu silver, gold không chạy.",
+      "lenh": "Mailpit API",
+      "thuc_te": "1 thư: '[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze'; nêu tầng không chạy (silver, gold): True",
+      "bang_chung": "# Tiêu đề\n[Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze\n\n# Nội dung\nLượt chạy\n---------\n\nDAG full_pipeline_DAG Status FAILED Run ID manual__2026-12-11T01:52:16+00:00 Batch manual__2026-12-11T01:52:16+00:00 Bắt đầu 08:52:27 11/12/2026 (giờ VN) Kết thúc 09:01:47 11/12/2026 (giờ VN)\n\nLượt chạy dừng\n--------------\n\nDừng ở tầng bronze Tầng không chạy gold, silver Chi tiết lỗi Thư riêng có tiêu đề [Lakehouse][LỖI ...] của DAG bronze DAG con http://localhost:8083/dags/bronze/grid?dag_run_id=manual__2026-12-11T01%3A52%3A16%2B00%3A00\n\nPhụ trách xử lý\n---------------\n\nMức độ HIGH Owner Data Engineer - Ingestion Người phối hợp DataOps / Source Owner (Oracle DBA, bên gửi file CSV) Người điều phối Data Engineering Lead Trạng thái Pending Investigation (người nhận cập nhật trạng thái ở kênh xử lý sự cố)",
+      "anh": [
+        {
+          "file": "GS-05-thu-dung.png",
+          "chu_thich": "Thư [Lakehouse][DỪNG] full_pipeline_DAG dừng ở tầng bronze"
+        }
+      ],
+      "luc": "2026-12-11 09:04:05",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 7
+    },
+    {
+      "ma": "GS-06",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Cảnh báo Superset bắt sự cố pipeline vẫn báo xanh",
+      "muc_dich": "Pipeline không báo lỗi khi dòng hỏng chỉ bị tách. Cảnh báo SQL trên audit phải phát hiện tỉ lệ dòng lỗi cao.",
+      "mong_doi": "Sau bộ 2 (lô sales ~30% dòng lỗi): cảnh báo 1 chạy, giá trị > 0, gửi thư vào Mailpit; cảnh báo 2, 3 có nhật ký đánh giá.",
+      "lenh": "python infrastructure/scripts/tao_canh_bao_superset.py --env-file .env; tạm đặt crontab '* * * * *' qua REST API",
+      "thuc_te": "Cảnh báo 1 (tỉ lệ dòng lỗi) PHÁT HIỆN vi phạm (giá trị 1) nhưng chạy lỗi: Superset chỉ gửi thư 'Error occurred for Alert' (Failed generating dataframe HTTP Error 400), không gửi bảng chi tiết. Nguyên nhân (đã tái hiện): dataset được tạo lúc câu SQL trả 0 dòng nên Superset lưu 0 cột (qua Trino, kết quả rỗng không kèm mô tả cột) -> chart rỗng -> 'Error: Empty query?'. Cảnh báo 3 (khối lượng) kêu đúng, thư đủ bảng chi tiết (8 dòng vi phạm); cảnh báo 2 (độ tươi) không kêu, đúng.",
+      "bang_chung": "# Cảnh báo đã tạo (tên → id)\n{\"[DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng\": 3, \"[Freshness] Quá 26 giờ không có dữ liệu sales mới\": 4, \"[Volume] Khối lượng nạp Bronze bất thường\": 5}\n\n# PUT /api/v1/report/3 crontab mỗi phút\nHTTP 200\n\n# PUT /api/v1/report/4 crontab mỗi phút\nHTTP 200\n\n# PUT /api/v1/report/5 crontab mỗi phút\nHTTP 200\n\n# Nhật ký đánh giá của từng cảnh báo (state, value, giờ)\n{\n \"[DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng\": [\n  [\n   \"Working\",\n   null,\n   \"2026-12-10T18:28:02.770700\"\n  ],\n  [\n   \"Error\",\n   1.0,\n   \"2026-12-10T18:28:02.770700\"\n  ],\n  [\n   \"Working\",\n   null,\n   \"2026-12-10T18:27:00.489681\"\n  ]\n ],\n \"[Freshness] Quá 26 giờ không có dữ liệu sales mới\": [\n  [\n   \"Working\",\n   null,\n   \"2026-12-10T18:28:00.761700\"\n  ],\n  [\n   \"Not triggered\",\n   0.0,\n   \"2026-12-10T18:28:00.761700\"\n  ]\n ],\n \"[Volume] Khối lượng nạp Bronze bất thường\": [\n  [\n   \"Working\",\n   null,\n   \"2026-12-10T18:28:00.125750\"\n  ],\n  [\n   \"Success\",\n   8.0,\n   \"2026-12-10T18:28:00.125750\"\n  ]\n ]\n}\n\n# Thư cảnh báo trong Mailpit\n[Report]  [Volume] Khối lượng nạp Bronze bất thường: canh_bao_03_khoi_luong_bat_thuong\n[Report]  Error occurred for Alert: [DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng\n\n# Chấm lại sau khi đọc nội dung thư\nThư 18:27: '[Report] Error occurred for Alert: [DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng' - nội dung: 'Error: Failed generating dataframe HTTP Error 400: BAD REQUEST'. Lần chấm tự động trước chỉ so tiêu đề có 'Tỉ lệ dòng lỗi' nên chấm nhầm ĐẠT.\n\n# Tái hiện nguyên nhân (Superset API, dataset/chart tạm, đã xoá)\ndataset 01_ty_le_dong_loi: cột = []  -> POST /api/v1/chart/data: HTTP 400 {'message': 'Error: Empty query?'}\ndataset 03_khoi_luong_bat_thuong: 8 cột -> POST /api/v1/chart/data: HTTP 200\nSQL Lab: \"SELECT 1 AS a, 'x' AS b\" -> 1 dòng, cột ['a','b']; \"... WHERE false\" -> 0 dòng, cột []\n\n# Ảnh\nẢnh danh sách / nhật ký cảnh báo chụp lúc chạy rơi vào trang đăng nhập (phiên Superset hết hạn) nên bị bỏ; trạng thái từng cảnh báo lấy từ REST API ở trên.",
+      "anh": [
+        {
+          "file": "GS-06-3-thu-canh-bao.png",
+          "chu_thich": "Cảnh báo 1: Superset chỉ gửi thư 'Error occurred for Alert' (HTTP 400), không có bảng chi tiết"
+        },
+        {
+          "file": "GS-06-4-thu-canh-bao-khoi-luong.png",
+          "chu_thich": "Cảnh báo 3 (khối lượng bất thường) gửi thư đúng, kèm bảng các lô vi phạm"
+        }
+      ],
+      "luc": "2026-12-11 01:26:46",
+      "ket_qua": "KHONG DAT",
+      "thoi_gian_giay": 143
+    },
+    {
+      "ma": "GS-07",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Truy vết dòng lỗi theo lô bằng SQL",
+      "muc_dich": "Khi nhận cảnh báo, vận hành phải tìm được dòng nào lỗi, vì sao, ở nguồn nào để báo bên gửi dữ liệu.",
+      "mong_doi": "Mỗi dòng quarantine có _error_code, _error_reason, _source_key, _raw_payload; lọc được theo _batch_code.",
+      "lenh": "SELECT ... FROM iceberg.quarantine.silver_rejects / audit.dq_check_results WHERE batch = <run_id>",
+      "thuc_te": "5 dòng mẫu DQ-05 đều có lý do, khoá nguồn, dữ liệu gốc; 23 kết quả kiểm tra của lô, FAIL: 0.",
+      "bang_chung": "# Mẫu dòng bị tách (đủ lý do, khoá, dữ liệu gốc để sửa nguồn)\nbang  | ma    | ly_do                                            | khoa                                      | du_lieu_goc                                                                                                                                                                                                                                                                                                                                                                                                                                                  \n------+-------+--------------------------------------------------+-------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------\nsales | DQ-05 | DQ-05: store_code not found in silver.stores     | {\"order_number\":\"82100266\",\"line_item\":2} | {\"order_number\":\"82100266\",\"line_item\":2,\"order_date\":\"2026-12-05\",\"delivery_date\":null,\"customer_key\":8200244,\"store_key\":8208,\"product_key\":820018,\"quantity\":6,\"is_deleted\":false,\"updated_at\":\"2026-12-11T04:24:49.000Z\",\"_ingested_at\":\"2026-12-10T18:06:04.736Z\",\"_batch_code\":\"manual__2026-12-10T18:01:23+00:00\",\"_batch_id\":\"d0982960-d829-4065-bb5f-2623b414d352\",\"_source_system\":\"oracle\",\"_source_file\":null,\"_file_date\":null}                 \nsales | DQ-05 | DQ-05: store_code not found in silver.stores     | {\"order_number\":\"81100711\",\"line_item\":4} | {\"order_number\":\"81100711\",\"line_item\":4,\"order_date\":\"2026-12-03\",\"delivery_date\":null,\"customer_key\":8100244,\"store_key\":8199,\"product_key\":810029,\"quantity\":3,\"is_deleted\":false,\"updated_at\":\"2026-12-11T03:40:39.000Z\",\"_ingested_at\":\"2026-12-10T18:06:45.954Z\",\"_batch_code\":\"manual__2026-12-10T18:01:23+00:00\",\"_batch_id\":\"d48687bf-0b40-4e99-baf8-c525a71accd3\",\"_source_system\":\"csv\",\"_source_file\":\"2026-12-11.csv\",\"_file_date\":\"2026-12-11\"}\nsales | DQ-05 | DQ-05: store_code not found in silver.stores     | {\"order_number\":\"82100474\",\"line_item\":1} | {\"order_number\":\"82100474\",\"line_item\":1,\"order_date\":\"2026-12-01\",\"delivery_date\":null,\"customer_key\":8200098,\"store_key\":8208,\"product_key\":820013,\"quantity\":5\n\n# Kết quả kiểm tra của lô\nlayer  | table_name                          | rule_code | status | rows_failed\n-------+-------------------------------------+-----------+--------+------------\ngold   | lakehouse.gold.agg_customer_segment | DQ-06     | PASS   | 0          \ngold   | lakehouse.gold.agg_customer_segment | DQ-08     | PASS   | 0          \ngold   | lakehouse.gold.dim_customers        | DQ-06     | PASS   | 0          \ngold   | lakehouse.gold.dim_customers        | DQ-08     | PASS   | 0          \ngold   | lakehouse.gold.dim_date             | DQ-06     | PASS   | 0          \ngold   | lakehouse.gold.dim_products         | DQ-06     | PASS   | 0          \ngold   | lakehouse.gold.dim_products         | DQ-08     | PASS   | 0          \ngold   | lakehouse.gold.dim_stores           | DQ-06     | PASS   | 0          \ngold   | lakehouse.gold.dim_stores           | DQ-08     | PASS   | 0          \ngold   | lakehouse.gold.fact_sales           | DQ-06     | PASS   | 0          \ngold   | lakehouse.gold.fact_sales           | DQ-08     | PASS   | 0          \ngold   | lakehouse.gold.fact_sales           | DQ-08     | PASS   | 0          \nsilver | lakehouse.silver.customers          | DQ-06     | PASS   | 0          \nsilver | lakehouse.silver.customers          | DQ-07     | PASS   | 0          \nsilver | lakehouse.silver.customers          | DQ-08     | PASS   | 0          \nsilver | lakehouse.silver.products           | DQ-06     | PASS   | 0          \nsilver | lakehouse.silver.products           | DQ-07     | PASS   | 0          \nsilver | lakehouse.silver.products           | DQ-08     | PASS   | 0          \nsilver | lakehouse.silver.sales              | DQ-06     | PASS   | 0          \nsilver | lakehouse.silver.sales              | DQ-08     | PASS   | 0          \nsilver | lakehouse.silver.stores             | DQ-06     | PASS   | 0          \nsilver | lakehouse.silver.stores             | DQ-07     | PASS   | 0          \nsilver | lakehouse.silver.stores             | DQ-08     | PASS   | 0          ",
+      "anh": [
+        {
+          "file": "GS-07-1-truy-vet-quarantine.png",
+          "chu_thich": "Truy vết: lý do, khoá nguồn, dữ liệu gốc của dòng bị tách"
+        },
+        {
+          "file": "GS-07-2-dq-cua-lo.png",
+          "chu_thich": "dq_check_results của lô bộ 2"
+        }
+      ],
+      "luc": "2026-12-11 08:51:16",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 35
+    },
+    {
+      "ma": "GS-08",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Spark: worker sống, không ứng dụng FAILED",
+      "muc_dich": "Giám sát cụm Spark trong lúc pipeline chạy nhiều job liên tiếp.",
+      "mong_doi": "Worker ALIVE; mọi ứng dụng chạy trong kiểm thử kết thúc FINISHED (lỗi nghiệp vụ là mã thoát của driver, không phải app FAILED).",
+      "lenh": "GET http://localhost:8080/json/",
+      "thuc_te": "45 ứng dụng Spark chạy xong trong kiểm thử, theo trạng thái {'FINISHED': 45}; worker không ALIVE: 0. Ghi chú: Docker Desktop khởi động lại sáng 11/12 nên Spark master chỉ còn danh sách ứng dụng từ lúc đó (lượt bộ 3, khắc phục, thư thử).",
+      "bang_chung": "# Spark master /json\nworkers: 1 (không ALIVE: 0), cores 2, ứng dụng xong từ lúc bắt đầu kiểm thử: 45 {'FINISHED': 45}",
+      "anh": [
+        {
+          "file": "GS-08-spark-master.png",
+          "chu_thich": "Spark master: worker ALIVE, danh sách ứng dụng đã chạy trong kiểm thử"
+        }
+      ],
+      "luc": "2026-12-11 09:27:23",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 5
+    },
+    {
+      "ma": "GS-09",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Tài nguyên khi pipeline chạy",
+      "muc_dich": "Trên máy lab RAM hạn chế, kiểm container không bị giết vì hết bộ nhớ khi Spark chạy liên tiếp.",
+      "mong_doi": "Không container nào chạm ≥ 90% mem_limit, không OOMKilled, RestartCount không tăng.",
+      "lenh": "docker stats --no-stream mỗi ~1 phút trong lúc chờ DAG; docker inspect",
+      "thuc_te": "169 mẫu; container chạm ≥ 90% mem_limit: ['minio', 'trino']; OOMKilled: không; cao nhất: trino 99%.",
+      "bang_chung": "# RAM đỉnh từ 169 mẫu docker stats trong lúc chạy pipeline\ncontainer         | RAM đỉnh (GB) | mem_limit (GB) | % giới hạn | OOMKilled | RestartCount\n------------------+---------------+----------------+------------+-----------+-------------\nairflow-scheduler | 2.00          | 3.00           | 67%        | false     | 0           \nairflow-webserver | 1.16          | 1.50           | 77%        | false     | 0           \niceberg-rest      | 0.26          | 0.62           | 42%        | false     | 0           \nmailpit           | 0.05          | 0.12           | 39%        | false     | 0           \nminio             | 0.93          | 1.00           | 93%        | false     | 0           \noracle-db         | 2.22          | 2.50           | 89%        | false     | 0           \npg-backup         | 0.01          | 0.25           | 3%         | false     | 0           \npostgres          | 0.12          | 1.00           | 12%        | false     | 0           \nredis             | 0.02          | 0.25           | 9%         | false     | 0           \nspark-master      | 0.27          | 0.50           | 54%        | false     | 0           \nspark-worker      | 2.51          | 3.50           | 72%        | false     | 0           \nsuperset          | 0.27          | 1.50           | 18%        | false     | 0           \nsuperset-beat     | 0.17          | 0.50           | 34%        | false     | 0           \nsuperset-worker   | 0.55          | 1.00           | 55%        | false     | 0           \ntrino             | 1.49          | 1.50           | 99%        | false     | 0           ",
+      "anh": [
+        {
+          "file": "GS-09-tai-nguyen.png",
+          "chu_thich": "RAM đỉnh từng container so với mem_limit (169 mẫu, mỗi mẫu ~1 phút)"
+        }
+      ],
+      "luc": "2026-12-11 09:27:29",
+      "ket_qua": "KHONG DAT",
+      "thoi_gian_giay": 1
+    },
+    {
+      "ma": "GS-10",
+      "nhom": "Giám sát & cảnh báo",
+      "ten": "Dữ liệu của các lô nằm trên MinIO",
+      "muc_dich": "Xác nhận đường ghi thật Spark → Iceberg → MinIO (không chỉ metadata).",
+      "mong_doi": "Có file parquet mới trong bronze/sales, silver/sales, gold/fact_sales của bucket lakehouse.",
+      "lenh": "mc find kt/lakehouse/<bảng> --newer-than 12h --name '*.parquet'",
+      "thuc_te": "File parquet mới: bronze/sales: 7\nsilver/sales: 7\ngold/fact_sales: 7",
+      "bang_chung": "# Số file parquet mới (12 giờ qua) trên MinIO\nbronze/sales: 7\nsilver/sales: 7\ngold/fact_sales: 7",
+      "anh": [
+        {
+          "file": "GS-10-minio.png",
+          "chu_thich": "MinIO Console: thư mục dữ liệu bronze/sales"
+        }
+      ],
+      "luc": "2026-12-11 09:27:30",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 6
+    },
+    {
+      "ma": "VHP-00",
+      "nhom": "Vận hành & xử lý sự cố",
+      "ten": "Khắc phục sự cố có sẵn: Gold lệch schema",
+      "muc_dich": "Trước kiểm thử, lượt 10/12 lỗi ở gold_dim_customers. Xác định nguyên nhân, sửa và chạy lại đúng phần hỏng.",
+      "mong_doi": "Sau khi bỏ cột thừa và clear run_gold: full_pipeline_DAG success, mọi task gold success, agg_customer_segment có dữ liệu.",
+      "lenh": "ALTER TABLE lakehouse.gold.dim_customers DROP COLUMN customer_segment; airflow tasks clear full_pipeline_DAG -t ^run_gold$ -d",
+      "thuc_te": "Bảng gold.dim_customers có cột customer_segment mà code hiện tại (commit b76eaca) đã bỏ → mọi lượt lỗi ở gold_dim_customers. Đã DROP COLUMN (chỉ đổi metadata Iceberg) và chạy lại run_gold: full_pipeline_DAG success sau 599 s; dim_customers 1009846 dòng, agg_customer_segment 1009846 dòng.",
+      "bang_chung": "# Lỗi gốc (log gold_dim_customers lần thử 2)\n[2026-12-10T09:38:02.487+0000] {spark_submit.py:644} INFO - pyspark.errors.exceptions.captured.AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column or function parameter with name `customer_segment` cannot be resolved. Did you mean one of the following? [`age`, `age_group`, `lakehouse`.`silver`.`customers`.`city`, `lakehouse`.`silver`.`customers`.`name`, `lakehouse`.`silver`.`customers`\n\n# Cột thừa trên bảng thật\ncolumn_name     \n----------------\ncustomer_segment\n\n# Spark: ALTER TABLE ... DROP COLUMN customer_segment\nmã thoát 0\n>>> ALTER TABLE lakehouse.gold.dim_customers DROP COLUMN customer_segment\n/home/airflow/.local/lib/python3.12/site-packages/pyspark/bin/load-spark-env.sh: line 68: ps: command not found\n\n# airflow tasks clear full_pipeline_DAG -t ^run_gold$ -d\n[\u001b[34m2026-12-10T15:49:29.814+0000\u001b[0m] {\u001b[34mdagbag.py:\u001b[0m545} INFO\u001b[0m - Filling up the DagBag from /opt/airflow/dags\u001b[0m\n\n# Trạng thái task gold sau khi chạy lại\ndone                         success\ngold_agg_customer_segment    success\ngold_dim_customers           success\ngold_dim_date                success\ngold_dim_products            success\ngold_dim_stores              success\ngold_fact_sales              success\n\n# Gold sau khi sửa\nbang                 | so_dong\n---------------------+--------\ndim_customers        | 1009846\nagg_customer_segment | 1009846",
+      "anh": [
+        {
+          "file": "VHP-00-1-loi-truoc-khi-sua.png",
+          "chu_thich": "Trước khi sửa: gold_dim_customers lỗi UNRESOLVED_COLUMN customer_segment"
+        },
+        {
+          "file": "VHP-00-2-gold-sau-khi-sua.png",
+          "chu_thich": "Sau khi sửa: lượt gold chạy lại xanh toàn bộ"
+        }
+      ],
+      "luc": "2026-12-10 22:48:58",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 669
+    },
+    {
+      "ma": "VHP-01",
+      "nhom": "Vận hành & xử lý sự cố",
+      "ten": "Lượt lỗi không làm mốc nạp tiến lên",
+      "muc_dich": "Nếu mốc tiến qua file lỗi, lần chạy sau sẽ bỏ sót file 12/12 sau khi sửa.",
+      "mong_doi": "max(_file_date) của Bronze sales nguồn CSV vẫn 2026-12-11.",
+      "lenh": "SELECT max(_file_date) FROM iceberg.bronze.sales WHERE _source_system = 'csv'",
+      "thuc_te": "max(_file_date) CSV sales = 2026-12-11 (kỳ vọng 2026-12-11)",
+      "bang_chung": "# Mốc CSV sales sau lỗi\nnguon | moc_file   | so_dong\n------+------------+--------\ncsv   | 2026-12-11 | 501008 ",
+      "anh": [
+        {
+          "file": "VHP-01-moc-khong-tien.png",
+          "chu_thich": "Mốc file CSV sales vẫn là 2026-12-11 sau lượt lỗi – kết quả qua Trino CLI"
+        }
+      ],
+      "luc": "2026-12-11 09:04:13",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 76
+    },
+    {
+      "ma": "VHP-02",
+      "nhom": "Vận hành & xử lý sự cố",
+      "ten": "Khắc phục: sửa file rồi chạy lại",
+      "muc_dich": "Quy trình xử lý sự cố file sai cấu trúc: bên gửi sửa file, vận hành chạy lại, dữ liệu vào đủ không trùng.",
+      "mong_doi": "full_pipeline_DAG success; bronze.sales, silver.sales, gold.fact_sales mỗi bảng +100.",
+      "lenh": "thêm cột quantity vào data/sales/2026-12-12.csv; airflow dags trigger full_pipeline_DAG",
+      "thuc_te": "full_pipeline_DAG: success; bronze: success; silver: success; gold: success; tăng {'bronze.sales': 100, 'silver.sales': 100, 'gold.fact_sales': 100} (kỳ vọng 100/100/100); thư SUCCESS: 1.",
+      "bang_chung": "# Đầu file sau khi sửa\norder_number,line_item,order_date,delivery_date,customer_key,store_key,product_key,quantity,updated_at\n81200001,1,2026-12-09,,8100130,8103,810007,1,2026-12-12 02:17:53\n81200002,1,2026-12-08,,8100096,0,810013,1,2026-12-12 01:36:19\n\n# Trạng thái DAG\nfull_pipeline_DAG [success]\n    pipeline_completed               success\n    run_bronze                       success\n    run_gold                         success\n    run_silver                       success\nbronze [success]\n    csv.customers                    skipped\n    csv.products                     skipped\n    csv.sales                        success\n    csv.stores                       skipped\n    done                             success\n    oracle.customers                 skipped\n    oracle.products                  skipped\n    oracle.sales                     skipped\n    oracle.stores                    skipped\nsilver [success]\n    done                             success\n    silver_customers                 success\n    silver_products                  success\n    silver_sales                     success\n    silver_stores                    success\ngold [success]\n    done                             success\n    gold_agg_customer_segment        success\n    gold_dim_customers               success\n    gold_dim_date                    success\n    gold_dim_products                success\n    gold_dim_stores                  success\n    gold_fact_sales                  success\n\n# Phần tăng\n{\"bronze.sales\": 100, \"silver.sales\": 100, \"gold.fact_sales\": 100}",
+      "anh": [
+        {
+          "file": "VHP-02-1-full-xanh.png",
+          "chu_thich": "Sau khi sửa file: full_pipeline_DAG success"
+        },
+        {
+          "file": "VHP-02-2-etl.png",
+          "chu_thich": "100 dòng của file 12/12 đi đủ Bronze → Silver → Gold – kết quả qua Trino CLI"
+        }
+      ],
+      "luc": "2026-12-11 09:22:18",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 112
+    },
+    {
+      "ma": "VHP-03",
+      "nhom": "Vận hành & xử lý sự cố",
+      "ten": "Lùi lakehouse về snapshot trước kiểm thử",
+      "muc_dich": "Diễn tập runbook docs/07 §3.2: khi lô sai đã ghi, trả bảng về đúng trạng thái trước lô bằng snapshot Iceberg.",
+      "mong_doi": "Mọi bảng bronze/silver/gold/quarantine có snapshot hiện hành và số dòng bằng mốc ghi trước kiểm thử.",
+      "lenh": "CALL lakehouse.system.rollback_to_snapshot('<tầng>.<bảng>', <snapshot mốc>)",
+      "thuc_te": "Lùi 14 bảng bằng rollback_to_snapshot + xoá quarantine (rỗng lúc ghi mốc); bảng lệch mốc (số dòng hoặc snapshot): không. Ví dụ gold.fact_sales 1.023.400 → 1.000.000, bronze.sales 1.045.150 → 1.000.000.",
+      "bang_chung": "# Lệnh lùi (spark-submit chay_spark_sql.py, lần dọn 09:28)\nCALL lakehouse.system.rollback_to_snapshot('bronze.customers', 4326267902255602332)\nCALL lakehouse.system.rollback_to_snapshot('bronze.products', 6314311183474961671)\nCALL lakehouse.system.rollback_to_snapshot('bronze.stores', 6141869324423331625)\nCALL lakehouse.system.rollback_to_snapshot('bronze.sales', 7310975674030130799)\nCALL lakehouse.system.rollback_to_snapshot('silver.customers', 6960276046179711840)\nCALL lakehouse.system.rollback_to_snapshot('silver.products', 2975152443369308330)\nCALL lakehouse.system.rollback_to_snapshot('silver.stores', 3284488512041124974)\nCALL lakehouse.system.rollback_to_snapshot('silver.sales', 2805973150329801009)\nCALL lakehouse.system.rollback_to_snapshot('gold.dim_customers', 6658914909881561387)\nCALL lakehouse.system.rollback_to_snapshot('gold.dim_products', 6745835705102745317)\nCALL lakehouse.system.rollback_to_snapshot('gold.dim_stores', 5816551724992229038)\nCALL lakehouse.system.rollback_to_snapshot('gold.dim_date', 8390560801554443610)\nCALL lakehouse.system.rollback_to_snapshot('gold.fact_sales', 3273647031432796678)\nCALL lakehouse.system.rollback_to_snapshot('gold.agg_customer_segment', 4531914948895593519)\nDELETE FROM lakehouse.quarantine.silver_rejects   -- bảng rỗng lúc ghi mốc, chưa có snapshot\n\n# So với mốc (trước khi lùi = số dòng lúc 09:28; sau khi lùi + snapshot đo lại lúc 2026-12-11 09:38:13)\nbảng                      | trước khi lùi | sau khi lùi | mốc ban đầu | số dòng + snapshot\n--------------------------+---------------+-------------+-------------+-------------------\nbronze.customers          | 1010862       | 1009846     | 1009846     | khớp              \nbronze.products           | 34427         | 34285       | 34285       | khớp              \nbronze.stores             | 634           | 600         | 600         | khớp              \nbronze.sales              | 1045150       | 1000000     | 1000000     | khớp              \nsilver.customers          | 1010401       | 1009846     | 1009846     | khớp              \nsilver.products           | 34361         | 34285       | 34285       | khớp              \nsilver.stores             | 617           | 599         | 599         | khớp              \nsilver.sales              | 1023400       | 1000000     | 1000000     | khớp              \ngold.dim_customers        | 1010346       | 1009846     | 1009846     | khớp              \ngold.dim_products         | 34341         | 34285       | 34285       | khớp              \ngold.dim_stores           | 615           | 599         | 599         | khớp              \ngold.dim_date             | 7670          | 7305        | 7305        | khớp              \ngold.fact_sales           | 1023400       | 1000000     | 1000000     | khớp              \ngold.agg_customer_segment | 1010346       | 1009846     | 1009846     | khớp              \nquarantine.silver_rejects | 1466          | 0           | 0           | khớp              \n\n# Ghi chú\nLần kiểm thứ nhất báo LỆCH snapshot do câu đo sai: lùi snapshot không thêm dòng mới vào $history, dòng mới nhất là snapshot thử (is_current_ancestor = false). Đã sửa câu đo (lọc is_current_ancestor) và đo lại: khớp.",
+      "anh": [
+        {
+          "file": "VHP-03-lui-snapshot.png",
+          "chu_thich": "VHP-03 – Lùi lakehouse về snapshot trước kiểm thử"
+        }
+      ],
+      "luc": "2026-12-11 09:33:30",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 39
+    },
+    {
+      "ma": "VHP-04",
+      "nhom": "Vận hành & xử lý sự cố",
+      "ten": "Dọn nguồn, file thử, cảnh báo và trả cấu hình",
+      "muc_dich": "Sau kiểm thử hệ thống phải về đúng như trước (nguồn Oracle, thư mục data/, Superset, .env).",
+      "mong_doi": "Oracle mỗi bảng bằng số dòng mốc; không còn file CSV thử; 3 cảnh báo thử đã xoá; .env giống bản sao lưu.",
+      "lenh": "sqlplus < 99-don-dep.sql; xoá data/*/2026-12-1[0-2].csv; khôi phục .env; docker compose up -d",
+      "thuc_te": "Oracle về đúng số dòng mốc: True; xoá 0 file CSV thử; .env khôi phục: True; smtp_host = smtp.gmail.com.",
+      "bang_chung": "# Trả 25 khách + 10 sản phẩm bị UPDATE tại chỗ về bản gốc\nmã thoát 0\n\n\n# 99-don-dep.sql\nmã thoát 0\nDa don xong du lieu thu bo 1 + bo 2 trong Oracle.\n\n# File CSV thử đã xoá\n(không có)\n\n# Cảnh báo Superset còn lại\n{\"[DQ] Tỉ lệ dòng lỗi Silver vượt ngưỡng\": null, \"[Freshness] Quá 26 giờ không có dữ liệu sales mới\": null, \"[Volume] Khối lượng nạp Bronze bất thường\": null}\n\n# docker compose up -d (khôi phục .env)\nmã 0\n\n# Oracle còn dòng updated_at từ 10/12 (phải = 0)\nbang      | dong_tu_10_12\n----------+--------------\nproducts  | 0            \ncustomers | 0            \nstores    | 0            \nsales     | 0            \n\n# Oracle so với mốc\nbảng nguồn       | mốc     | sau dọn\n-----------------+---------+--------\noracle.customers | 1000000 | 1000000\noracle.products  | 20000   | 20000  \noracle.stores    | 300     | 300    \noracle.sales     | 522092  | 522092 \nbảng BT1210_* còn lại: 0",
+      "anh": [
+        {
+          "file": "VHP-04-don-dep.png",
+          "chu_thich": "VHP-04 – Dọn nguồn và trả cấu hình"
+        }
+      ],
+      "luc": "2026-12-11 09:34:10",
+      "ket_qua": "DAT",
+      "thoi_gian_giay": 205
+    }
+  ]
+}

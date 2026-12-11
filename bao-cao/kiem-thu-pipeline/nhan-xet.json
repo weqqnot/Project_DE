@@ -1,0 +1,21 @@
+{
+  "nhan_xet": [
+    "**Luồng chính chạy đúng:** full_pipeline_DAG → bronze → silver → gold chạy thành công với dữ liệu sạch, dữ liệu lỗi DQ và lượt chạy lại. Số dòng khớp kỳ vọng tới từng bảng, từng nguồn. Chạy lại không làm nhân đôi dữ liệu. Backfill chỉ ghi thêm vào Bronze.",
+    "**Lỗi được chặn đúng chỗ:** file thiếu cột (bộ 3) dừng ở Bronze sau 1 lần thử lại, Silver/Gold không chạy, watermark không tiến. Sau khi thay file đúng, chạy lại thì đủ 100/100/100 dòng.",
+    "**Email vận hành đủ thông tin:** thư lỗi kỹ thuật, thư DỪNG và thư SUCCESS đúng loại, đúng tầng. Link log mở đúng Airflow 8083. Thư chỉ gửi vào Mailpit trong lúc kiểm, cấu hình Gmail đã được trả lại.",
+    "**Phục hồi được:** 14 bảng lakehouse lùi về đúng snapshot mốc bằng rollback_to_snapshot, Oracle và .env về nguyên trạng (VHP-03, VHP-04). Đây cũng là bằng chứng runbook lùi snapshot dùng được.",
+    "**Trong lúc kiểm có 3 lỗi phải xử lý trước khi đo được**, đều đã ghi nhận ở mục đề xuất: bảng gold.dim_customers còn cột cũ (VHP-00), script Oracle của bộ dữ liệu thử vi phạm khoá chính/khoá ngoại (đã chạy bản vá, không sửa file gốc), và Docker Desktop dừng qua đêm làm lỡ lượt chạy lịch 07:00.",
+    "**Giới hạn của lần kiểm:** chưa gửi thử qua Gmail thật; các cảnh báo Superset chỉ bật tạm với lịch mỗi phút rồi xoá; danh sách ứng dụng Spark (GS-08) chỉ tính từ lần khởi động lại sáng 11/12."
+  ],
+  "de_xuat": [
+    ["Trino chạm 99% mem_limit, MinIO 93% (GS-09); chưa bị OOMKilled nhưng không còn dư", "169 mẫu docker stats: trino đỉnh 1,49/1,50 GB (heap -Xmx1G + ngoài heap), minio 0,93/1,00 GB", "Nâng mem_limit trino lên 2g (giữ -Xmx1G, query.max-memory-per-node 640MB) và minio lên 1536m trong docker-compose.yml; đo lại GS-09. Rollback: trả số cũ, docker compose up -d trino minio", "Platform"],
+    ["Cảnh báo Superset 1 (tỉ lệ dòng lỗi) báo lỗi thay vì gửi bảng chi tiết (GS-06)", "Thư 'Error occurred for Alert … HTTP Error 400'; tái hiện: dataset tạo lúc câu SQL trả 0 dòng thì Superset lưu 0 cột → chart/data 'Empty query?'", "tao_canh_bao_superset.py: sau khi tạo dataset gọi refresh cột khi đã có dữ liệu, hoặc khai báo cột tường minh; tạm thời: mở dataset → Sync columns from source sau lượt có lỗi đầu tiên", "DataOps"],
+    ["Dòng ngày tương lai và chuỗi toàn dấu cách lọt vào Silver/Gold (PL-13)", "30 dòng sales order_date > hôm nay; 1 product_name và 1 store state chỉ có dấu cách", "Khai báo DQ-04 (ngày tương lai) cho silver.sales; với products/stores kiểm 'rỗng sau TRIM' như DQ-01; thêm ca kiểm thử vào tests/silver", "DE"],
+    ["Bảng gold.dim_customers lệch schema so với code (VHP-00), không có bước migration", "Cột customer_segment còn trong bảng sau commit b76eaca → gold_dim_customers lỗi mọi lượt", "Mỗi lần đổi cột Gold kèm file ALTER trong src/sql/ddl (hoặc bước kiểm schema đầu job báo rõ cột thừa/thiếu); ghi vào checklist phát hành", "DE"],
+    ["Script Oracle của bộ dữ liệu thử bo-thu-1210 vi phạm ràng buộc thật", "ORA-00001 (giả định khoá kép customer/product), ORA-01400 (customer_key NULL), ORA-02291 (product 829999 không có)", "Sinh dữ liệu: UPDATE thay cho INSERT bản ghi đổi thuộc tính; đưa dòng NULL/khoá không tồn tại sang CSV (Oracle chặn từ nguồn); cập nhật ky-vong.md", "DE (Trang)"],
+    ["Thư lỗi và README trỏ tới docs/platform/runbook-xu-ly-lai.md không tồn tại", "Link trong nội dung thư lỗi kỹ thuật (GS-04)", "Đổi link sang tài liệu đang có (docs/07-xu-ly-su-co.md) hoặc viết runbook đó", "DataOps + Platform"],
+    ["Lượt chạy lịch bị lỡ khi Docker dừng, không ai được báo", "Docker Desktop dừng qua đêm 10→11/12; Airflow chỉ chạy bù khi stack lên lại", "Bật cảnh báo độ tươi (cảnh báo 2, quá 26 giờ không có sales mới) ở môi trường thật; đặt Docker Desktop tự chạy khi đăng nhập", "DataOps + Platform"],
+    ["Cảnh báo Superset chưa bật thường trực, Gmail chưa được kiểm", "Kiểm thử phải tạo tạm 3 cảnh báo rồi xoá; thư chỉ gửi vào Mailpit", "Chạy tao_canh_bao_superset.py ở môi trường thật với lịch 08:00; gửi 1 thư thử alert_smoke_test qua Gmail và lưu ảnh làm bằng chứng", "DataOps"],
+    ["Tab SQL Lab dồn lại theo tài khoản admin", "Mỗi lần mở /sqllab/?sql=… thêm 1 tab", "Người dùng cuối dùng tài khoản riêng (không dùng admin); định kỳ đóng tab cũ", "Platform"]
+  ]
+}
