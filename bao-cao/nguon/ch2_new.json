@@ -1,0 +1,518 @@
+[
+[
+"h1",
+"Chương 2. Thiết kế kiến trúc Data Lakehouse",
+{
+"pageBreak": true
+}
+],
+[
+"h2",
+"2.1. Yêu cầu, nguyên tắc và định hướng Lakehouse"
+],
+[
+"h3",
+"2.1.1. Định hướng Lakehouse"
+],
+[
+"p",
+"Nền tảng được xây dựng theo mô hình Data Lakehouse: dữ liệu lưu ở định dạng mở trên kho lưu trữ đối tượng MinIO, được quản lý như bảng của kho dữ liệu nhờ Apache Iceberg và truy vấn được bằng SQL qua Trino. Kho dữ liệu truyền thống gắn dữ liệu với một engine và định dạng riêng, khó dùng thêm công cụ xử lý khác. Data lake thuần chỉ là tập tệp, không có giao dịch, phiên bản bảng hay schema được quản lý, nên một lần ghi dở hoặc chạy lại dễ làm sai dữ liệu. Lakehouse giữ tính mở và chi phí thấp của kho đối tượng, đồng thời có giao dịch, phiên bản và schema như kho dữ liệu."
+],
+[
+"p",
+"Dữ liệu bán hàng từ Oracle và các tệp CSV được xử lý theo mô hình Medallion qua ba tầng Bronze, Silver, Gold, rồi cung cấp cho người dùng phân tích qua một cổng SQL có xác thực."
+],
+[
+"h3",
+"2.1.2. Yêu cầu kỹ thuật"
+],
+[
+"p",
+"Từ các bài toán nghiệp vụ ở Chương 1, nền tảng cần đáp ứng tám nhóm yêu cầu trong Bảng 2.1. Mã yêu cầu được dùng để đối chiếu ở các mục sau."
+],
+[
+"table",
+{
+"caption": "Bảng 2.1. Yêu cầu kỹ thuật đối với nền tảng dữ liệu",
+"widths": [
+9,
+24,
+67
+],
+"rows": [
+[
+"Mã",
+"Nhóm yêu cầu",
+"Nội dung"
+],
+[
+"YC1",
+"Tích hợp dữ liệu",
+"Tiếp nhận dữ liệu từ Oracle và CSV; chỉ nạp phần mới hoặc thay đổi; nhận biết bản ghi bị xóa mềm; gắn thông tin nguồn gốc cho từng dòng"
+],
+[
+"YC2",
+"Lưu trữ",
+"Một kho chung cho mọi tầng, tách vùng theo mục đích; dữ liệu không mất khi khởi động lại hệ thống"
+],
+[
+"YC3",
+"Xử lý",
+"Xử lý theo lô hằng ngày; làm sạch, chuẩn hóa, loại trùng, cập nhật theo khóa"
+],
+[
+"YC4",
+"Quản lý dữ liệu",
+"Schema định nghĩa tường minh; mỗi lần ghi tạo một phiên bản bảng; lưu lịch sử thay đổi của dữ liệu danh mục"
+],
+[
+"YC5",
+"Chất lượng và toàn vẹn",
+"Kiểm tra tính đầy đủ, hợp lệ, duy nhất, toàn vẹn tham chiếu; cách ly dòng lỗi kèm lý do; đối soát giữa các tầng; lỗi nghiêm trọng đưa bảng về phiên bản trước"
+],
+[
+"YC6",
+"Điều phối và giám sát",
+"Lập lịch hằng ngày; quản lý phụ thuộc giữa các tác vụ; tự thử lại khi lỗi; thông báo kết quả từng lượt chạy"
+],
+[
+"YC7",
+"Khai thác và kiểm soát truy cập",
+"Truy vấn SQL tương tác; giao diện web để tự truy vấn và xuất kết quả; xác thực, phân quyền; không truy cập trực tiếp hệ nguồn"
+],
+[
+"YC8",
+"Triển khai",
+"Mỗi thành phần chạy trong container riêng, khởi động theo thứ tự phụ thuộc, có kiểm tra tình trạng hoạt động"
+]
+]
+}
+],
+[
+"h3",
+"2.1.3. Nguyên tắc thiết kế"
+],
+[
+"p",
+"Chín nguyên tắc trong Bảng 2.2 định hướng các quyết định kiến trúc ở các mục 2.2 đến 2.4. Giới hạn đi kèm các quyết định này được tổng hợp ở Chương 7."
+],
+[
+"table",
+{
+"caption": "Bảng 2.2. Nguyên tắc thiết kế và quyết định kiến trúc",
+"widths": [
+9,
+24,
+67
+],
+"rows": [
+[
+"Mã",
+"Nguyên tắc",
+"Quyết định thiết kế"
+],
+[
+"NT1",
+"Phân tách trách nhiệm",
+"Mỗi thành phần một vai trò: MinIO lưu dữ liệu, catalog quản lý danh mục bảng, Spark là công cụ duy nhất ghi dữ liệu, Trino phục vụ truy vấn, Airflow chỉ điều phối, Superset chỉ để truy vấn và xuất kết quả"
+],
+[
+"NT2",
+"Phân tầng Medallion",
+"Bronze chỉ ghi thêm, chưa áp luật nghiệp vụ; Silver làm sạch, kiểm tra, lưu lịch sử danh mục; Gold là star schema cho phân tích; thêm vùng cách ly và vùng nhật ký"
+],
+[
+"NT3",
+"Tách lưu trữ khỏi tính toán",
+"Spark và Trino cùng làm việc trên một bản dữ liệu ở MinIO, không engine nào giữ bản riêng"
+],
+[
+"NT4",
+"Định dạng bảng mở, một catalog chung",
+"Mọi bảng dùng Iceberg; Spark và Trino dùng chung Iceberg REST Catalog; mỗi lần ghi là một commit tạo phiên bản bảng mới"
+],
+[
+"NT5",
+"Tích hợp linh hoạt",
+"Quy trình tiếp nhận riêng cho Oracle và CSV, đưa về cùng cấu trúc nhưng giữ nguồn gốc của từng dòng"
+],
+[
+"NT6",
+"Xử lý gia tăng, chạy lại an toàn",
+"Mỗi chặng chỉ đọc phần mới hơn mốc đã nạp, mốc nằm trong chính bảng đích; ghi bằng MERGE theo khóa nên chạy lại không nạp trùng"
+],
+[
+"NT7",
+"Điều phối theo phụ thuộc dữ liệu",
+"Danh mục trước, bán hàng sau; ở Gold, bảng chiều trước, bảng sự kiện sau, bảng tổng hợp sau cùng; mỗi thời điểm chỉ chạy một job Spark"
+],
+[
+"NT8",
+"Kiểm soát chất lượng tại ranh giới tầng",
+"Kiểm tra từng dòng ở Silver, dòng lỗi vào vùng cách ly; kiểm tra mức bảng sau khi ghi Silver và Gold, không đạt thì bảng quay về phiên bản trước"
+],
+[
+"NT9",
+"Mở rộng và bảo trì",
+"Module hóa các bước dùng chung, tách cấu hình khỏi mã nguồn; thêm bảng hoặc nguồn cùng loại bằng khai báo cấu hình"
+]
+]
+}
+],
+[
+"h2",
+"2.2. Kiến trúc tổng thể"
+],
+[
+"h3",
+"2.2.1. Sơ đồ và thành phần"
+],
+[
+"p",
+"Toàn bộ hệ thống gồm 19 dịch vụ khai báo trong một tệp Docker Compose và chạy trên một máy; 4 dịch vụ trong số đó chỉ chạy một lần để khởi tạo hoặc dọn dẹp (minio-init, airflow-init, superset-init, airflow-log-cleanup). Nhiều công nghệ được chọn hỗ trợ triển khai phân tán, nhưng dự án dùng một node cho mỗi thành phần. Hình 2.1 thể hiện các thành phần và đường đi của dữ liệu; Bảng 2.3 tóm tắt vai trò. Trino phục vụ HTTPS trực tiếp, không qua proxy nginx."
+],
+[
+"img",
+"HINH/hinh-2-1-kien-truc.png",
+"Hình 2.1. Kiến trúc tổng thể của hệ thống Mini Data Lakehouse",
+16
+],
+[
+"table",
+{
+"caption": "Bảng 2.3. Thành phần của hệ thống",
+"widths": [
+18,
+27,
+55
+],
+"rows": [
+[
+"Nhóm",
+"Thành phần",
+"Vai trò"
+],
+[
+"Nguồn dữ liệu",
+"Oracle Database XE; tệp CSV",
+"Hệ giao dịch gồm 4 bảng nghiệp vụ; dữ liệu xuất theo ngày, gắn vào container ở chế độ chỉ đọc"
+],
+[
+"Xử lý",
+"Apache Spark (standalone)",
+"Nạp dữ liệu từ nguồn, biến đổi qua các tầng, ghi bảng Iceberg; 1 master, 1 worker, driver chạy trong container Airflow"
+],
+[
+"Lưu trữ",
+"MinIO",
+"Lưu tệp dữ liệu và tệp metadata của mọi bảng trong bucket lakehouse"
+],
+[
+"Định dạng bảng và catalog",
+"Apache Iceberg; Iceberg REST Catalog; PostgreSQL",
+"Schema, phân vùng, snapshot, commit nguyên tử; danh mục bảng dùng chung cho Spark và Trino, trạng thái lưu trong PostgreSQL"
+],
+[
+"Điều phối",
+"Apache Airflow",
+"Lập lịch, quản lý phụ thuộc, thử lại, thông báo kết quả qua email"
+],
+[
+"Truy vấn",
+"Trino",
+"Truy vấn SQL trên bảng Iceberg qua HTTPS; xác thực bằng mật khẩu, phân quyền theo catalog"
+],
+[
+"Khai thác",
+"Apache Superset",
+"SQL Lab, xuất kết quả CSV; Valkey (service redis) làm hàng đợi Celery cho cảnh báo — thuộc vận hành, không nằm trên luồng dữ liệu nghiệp vụ"
+],
+[
+"Phụ trợ",
+"Mailpit",
+"Máy chủ SMTP cục bộ nhận email kết quả và cảnh báo"
+]
+]
+}
+],
+[
+"h3",
+"2.2.2. Phân vai và luồng tương tác"
+],
+[
+"p",
+"Spark là thành phần duy nhất ghi dữ liệu trong luồng xử lý. Mỗi task của Airflow gửi một ứng dụng Spark ở chế độ client: executor ghi tệp Parquet lên MinIO, driver commit phiên bản bảng mới qua REST Catalog. Trino chỉ phục vụ truy vấn: lấy metadata bảng từ cùng REST Catalog rồi đọc tệp trực tiếp từ MinIO, nên thấy dữ liệu mới ngay sau mỗi commit mà không cần bước đồng bộ. Superset chỉ tới được dữ liệu qua Trino. Hệ thống có ba luồng chạy song song:"
+],
+[
+"ul",
+[
+"**Luồng điều phối:** Airflow gửi job Spark kèm tham số, chờ job kết thúc và đọc mã thoát (0 là thành công, 99 là không có dữ liệu mới, 3 là kiểm tra chất lượng không đạt, mã khác là lỗi kỹ thuật) để quyết định bước kế tiếp. Dữ liệu nghiệp vụ không đi qua Airflow.",
+"**Luồng dữ liệu:** Oracle, CSV → Spark → MinIO → Trino → Superset.",
+"**Luồng metadata:** Spark, Trino → REST Catalog → PostgreSQL và tệp metadata trên MinIO."
+]
+],
+[
+"p",
+"Luồng điều phối và luồng dữ liệu gặp nhau ở mã lần chạy: mã lần chạy DAG được ghi vào cột _batch_code của dữ liệu và vào nhật ký, nên từ một dòng dữ liệu tìm được lần chạy đã tạo ra nó. Mốc nạp không lưu trong Airflow mà được tính từ chính dữ liệu đích, nên chạy lại một task không làm lệch dữ liệu."
+],
+[
+"p",
+"**Tổ chức lưu trữ.** Thông tin lưu trữ chia thành ba lớp. Tệp Parquet chứa dữ liệu và tệp metadata của Iceberg (schema, phân vùng, snapshot) nằm trên MinIO; con trỏ tới phiên bản hiện hành của mỗi bảng nằm trong PostgreSQL do REST Catalog quản lý. Các bảng được chia vào năm namespace: bronze, silver, gold, quarantine (dòng vi phạm luật chất lượng) và audit (nhật ký chạy và kết quả kiểm tra)."
+],
+[
+"h2",
+"2.3. Lựa chọn công nghệ"
+],
+[
+"p",
+"Bốn ràng buộc chi phối việc chọn công nghệ: đề bài quy định MinIO, Apache Iceberg, Apache Spark, Trino và mô hình Bronze–Silver–Gold (Superset là công cụ mở rộng nhóm tự chọn); chỉ dùng phần mềm mã nguồn mở; toàn bộ hệ thống chạy trên một máy; không dùng dbt, Polaris hay PyIceberg. Bảng 2.4 trình bày lý do chọn gắn với yêu cầu YC1–YC8; vai trò đã nêu ở Bảng 2.3 nên cột Vai trò chỉ nhắc ngắn."
+],
+[
+"table",
+{
+"caption": "Bảng 2.4. Lựa chọn công nghệ",
+"widths": [
+16,
+22,
+26,
+36
+],
+"rows": [
+[
+"Thành phần",
+"Công nghệ lựa chọn",
+"Vai trò",
+"Lý do lựa chọn"
+],
+[
+"Nguồn giao dịch",
+"Oracle Database XE 21c",
+"Hệ nguồn OLTP (YC1)",
+"Đúng nguồn đề bài; JDBC đẩy lọc mốc xuống nguồn, không kéo cả bảng khi nạp tăng dần"
+],
+[
+"Nguồn tệp",
+"CSV theo ngày UTF-8",
+"Nguồn xuất lô (YC1)",
+"Khớp hiện trạng xuất file; đọc chuỗi giữ mã bưu chính; không cần CDC"
+],
+[
+"Lưu trữ đối tượng",
+"MinIO (S3), bucket lakehouse",
+"Kho tệp Parquet/metadata (YC2)",
+"API S3 để Iceberg và Trino dùng chung một kho; dữ liệu còn khi khởi động lại container"
+],
+[
+"Định dạng bảng",
+"Apache Iceberg v2, thư viện 1.6.1",
+"Schema, snapshot, MERGE (YC4, YC5)",
+"Giao dịch nguyên tử trên object storage; Spark ghi, Trino đọc cùng bảng; rollback theo snapshot"
+],
+[
+"Danh mục bảng",
+"Iceberg REST Catalog + PostgreSQL 16",
+"Catalog tập trung (YC4, NT4)",
+"Một danh mục cho mọi engine qua REST; Postgres đã có cho Airflow/Superset. Polaris bị loại vì thêm OAuth và không có trong mã nguồn"
+],
+[
+"Xử lý",
+"Apache Spark 3.5.5 (PySpark/Spark SQL), ojdbc11 23.4",
+"Ingestion và transform (YC3)",
+"Một engine từ nguồn đến Gold; có Iceberg runtime chính thức; JDBC đọc song song. Spark Thrift không dùng để tránh tranh RAM với job lô"
+],
+[
+"Điều phối",
+"Apache Airflow 2.9.3",
+"Lịch, phụ thuộc, retry, email (YC6)",
+"DAG Python cùng ngôn ngữ job; Dataset và pool 1 slot khớp worker 2 lõi/2 GB"
+],
+[
+"Truy vấn",
+"Trino 455, HTTPS + mật khẩu",
+"SQL trên Iceberg (YC7)",
+"Tách truy vấn khỏi Spark; phân quyền catalog (SQL Lab không vào Oracle); đọc snapshot mới sau commit"
+],
+[
+"Khai thác",
+"Apache Superset 3.1.0 SQL Lab",
+"Cổng SQL web, xuất CSV (YC7)",
+"Nhiều người dùng, lưu truy vấn; tài khoản dịch vụ chỉ đọc iceberg. Không dùng dashboard nghiệp vụ"
+],
+[
+"Vận hành phụ trợ",
+"Valkey 8.1.9, Mailpit",
+"Hàng đợi Celery; SMTP lab",
+"Cảnh báo/email không đi trên luồng Bronze–Gold; SMTP cục bộ không gửi ra ngoài"
+]
+]
+}
+],
+[
+"p",
+"**Khả năng tương thích.** Chuỗi ràng buộc chặt nhất nằm ở lớp xử lý: Spark 3.5.5, pyspark 3.5.5, iceberg-spark-runtime-3.5_2.12 1.6.1 và Python 3.12 phải nâng cùng nhau (lên Spark 4 cần Iceberg từ 1.10). Khác biệt Java và Python giữa các thành phần không gây xung đột vì mỗi thành phần chạy trong container riêng. Rủi ro vòng đời cần đưa vào lộ trình nâng cấp: Airflow 2.x hết hỗ trợ từ 22/04/2026, Superset 3.1 chạy trên Python 3.9 đã hết hỗ trợ. Bảng đối chiếu tương thích chi tiết được trình bày ở Chương 3."
+],
+[
+"h2",
+"2.4. Kiến trúc Medallion, luồng end-to-end và các điểm kiểm soát"
+],
+[
+"p",
+"Dữ liệu đi một chiều Bronze → Silver → Gold; mỗi chặng chỉ đọc tầng ngay trước nó, không đọc ngược lên tầng sau hay đọc lại hệ nguồn. Mỗi tầng và mỗi vùng phụ trợ là một namespace riêng (Hình 2.2). Quy tắc biến đổi chi tiết của từng bảng được trình bày ở Chương 4."
+],
+[
+"img",
+"HINH/hinh-2-2-luong-e2e.png",
+"Hình 2.2. Luồng dữ liệu từ nguồn đến khai thác",
+16
+],
+[
+"h3",
+"2.4.1. Ba tầng dữ liệu"
+],
+[
+"p",
+"Mỗi loại xử lý chỉ thực hiện ở một tầng, nên lỗi được khoanh vùng tại đúng công đoạn phát sinh. Bảng 2.5 so sánh trách nhiệm của ba tầng."
+],
+[
+"table",
+{
+"caption": "Bảng 2.5. Trách nhiệm của các tầng dữ liệu",
+"widths": [
+16,
+26,
+29,
+29
+],
+"rows": [
+[
+"Tiêu chí",
+"Bronze",
+"Silver",
+"Gold"
+],
+[
+"Bảng",
+"customers, stores, products, sales (chung cho hai nguồn)",
+"customers, stores, products (danh mục); sales (giao dịch)",
+"fact_sales; dim_customers, dim_stores, dim_products, dim_date; agg_customer_segment"
+],
+[
+"Xử lý",
+"Ánh xạ cột, ép kiểu, gắn sáu cột nguồn gốc",
+"Chuẩn hóa, sinh khóa, kiểm tra chất lượng, loại trùng, dựng lịch sử",
+"Kết hợp thực thể, giá theo ngày đặt, chỉ tiêu tiền, phân khúc khách"
+],
+[
+"Cách ghi",
+"Ghi thêm; phân vùng theo ngày nạp",
+"MERGE theo khóa",
+"MERGE theo khóa, copy-on-write"
+],
+[
+"Lịch sử",
+"Mọi lần nạp",
+"SCD Type 2 cho danh mục; giao dịch giữ bản mới nhất",
+"Bảng chiều giữ bản hiện tại; giá theo thời điểm nằm trong bảng sự kiện"
+],
+[
+"Không đảm nhận",
+"Luật nghiệp vụ, loại trùng",
+"Kết hợp thực thể, chỉ tiêu tiền",
+"Làm sạch, kiểm tra mức dòng"
+]
+]
+}
+],
+[
+"p",
+"**Bronze** lưu mọi lần tiếp nhận ở dạng gần nguồn nhất và là đầu vào duy nhất của Silver. Mỗi thực thể có một bảng chung cho hai nguồn, phân biệt bằng cột _source_system; mỗi dòng mang sáu cột nguồn gốc (_ingested_at, _batch_code, _batch_id, _source_system, _source_file, _file_date). Bronze chỉ ghi thêm: một dòng nguồn thay đổi ba lần có ba dòng ở Bronze, đủ để Silver dựng lịch sử."
+],
+[
+"p",
+"**Silver** biến dữ liệu của hai nguồn thành một tập thống nhất cho từng thực thể. Vì dải mã của hai nguồn chồng nhau, Silver sinh khóa thay thế bằng SHA-256 trên hệ nguồn và mã nghiệp vụ; khóa băm tất định nên chạy lại không đổi khóa và MERGE luôn khớp đúng dòng. Ba bảng danh mục lưu lịch sử theo SCD Type 2 (valid_from, valid_to, is_current), vì nguồn chỉ giữ giá hiện hành trong khi doanh thu cần giá tại ngày đặt hàng. Dòng vi phạm luật chất lượng không bị bỏ đi mà được đưa vào bảng quarantine.silver_rejects kèm lý do và bản gốc."
+],
+[
+"p",
+"**Gold** tổ chức dữ liệu theo star schema với grain một dòng hàng: bảng sự kiện fact_sales nối với bốn bảng chiều. Giá có hiệu lực vào ngày đặt được chụp vào dòng sự kiện khi nạp, nên bảng chiều chỉ cần giữ phiên bản hiện tại. Chỉ tiêu cộng dồn được lưu trong fact_sales, còn các tỷ lệ được tính khi truy vấn. Phân khúc khách (REGISTERED_ONLY, ONE_TIME, REPEAT và VIP là 10% khách có doanh thu cao nhất trong cùng nguồn) phụ thuộc doanh thu nên nằm ở bảng tổng hợp agg_customer_segment, nối 1-1 với dim_customers."
+],
+[
+"h3",
+"2.4.2. Luồng xử lý một chu kỳ ngày"
+],
+[
+"p",
+"Thứ tự chạy đi theo phụ thuộc dữ liệu:"
+],
+[
+"ul",
+[
+"**Trong mỗi thực thể:** Bronze (Oracle và CSV là hai task riêng) → Silver → Gold. Nguồn Oracle lỗi thì nguồn CSV vẫn chạy.",
+"**Danh mục trước, bán hàng sau:** dòng bán chỉ qua được kiểm tra toàn vẹn tham chiếu khi danh mục cùng nguồn đã có trong Silver.",
+"**Trong Gold:** các bảng chiều → fact_sales → agg_customer_segment. Gold hoàn tất thì phát tín hiệu Dataset lakehouse://gold.",
+"**Một job Spark tại một thời điểm,** vì worker chỉ có 2 lõi và 2 GB bộ nhớ; nhờ vậy cũng không có hai lần ghi đồng thời vào một bảng."
+]
+],
+[
+"p",
+"Bốn cơ chế giúp chạy lại an toàn. Mốc nạp của mỗi chặng là giá trị lớn nhất của cột mốc trong chính bảng đích, nên mốc và dữ liệu thay đổi trong cùng một commit. Trước khi ghi, job Silver hoặc Gold lưu snapshot hiện hành để quay về khi ghi lỗi hoặc kiểm tra không đạt. Vùng cách ly được ghi sau cùng, khi Silver đã qua kiểm tra, vì dòng cách ly được tính vào mốc đọc. Bảng chiều và bảng tổng hợp ở Gold được tính lại toàn bộ nhưng chỉ ghi phần khác biệt, còn fact_sales chỉ xử lý phần mới. Nhờ vậy, khi có lỗi chỉ cần chạy lại tác vụ lỗi, không phải dọn dữ liệu bằng tay."
+],
+[
+"p",
+"Người dùng truy vấn qua SQL Lab ở chế độ chỉ đọc. Mỗi truy vấn đọc bảng tại một snapshot cố định nên không thấy lô đang ghi dở. Tuy nhiên fact_sales và agg_customer_segment là hai commit riêng, nên trong khoảng giữa hai lần ghi, phân khúc khách có thể chưa phản ánh dòng bán mới nhất."
+],
+[
+"h3",
+"2.4.3. Các điểm kiểm soát"
+],
+[
+"p",
+"Mỗi chặng có điểm kiểm tra riêng và ghi kết quả vào namespace audit; trên luồng điều phối, quy tắc kích hoạt của Airflow chặn dữ liệu chưa đạt đi tiếp sang chặng sau (Bảng 2.6)."
+],
+[
+"table",
+{
+"caption": "Bảng 2.6. Điểm kiểm soát dọc luồng dữ liệu",
+"widths": [
+18,
+45,
+37
+],
+"rows": [
+[
+"Chặng",
+"Điểm kiểm soát",
+"Khi không đạt"
+],
+[
+"Bronze",
+"Cột ánh xạ có trong định nghĩa bảng và trong nguồn; tệp CSV đúng mẫu tên; đếm giá trị không ép được kiểu",
+"Thiếu cột: task thất bại. Sai tên tệp: bỏ qua tệp. Sai kiểu: giá trị thành rỗng. Hai trường hợp sau đều ghi cảnh báo"
+],
+[
+"Silver, từng dòng",
+"Đầy đủ (DQ-01), miền giá trị (DQ-02), nhất quán (DQ-03), toàn vẹn tham chiếu (DQ-05)",
+"Dòng vào vùng cách ly kèm lý do; task vẫn thành công"
+],
+[
+"Silver, cả bảng",
+"Không trùng khóa (DQ-06), mỗi khóa một phiên bản hiện tại (DQ-07), không mất dòng (DQ-08)",
+"Bảng quay về snapshot trước; task thất bại"
+],
+[
+"Gold, cả bảng",
+"DQ-06; DQ-08 đối soát với Silver theo từng nguồn (fact_sales đối soát thêm tổng số lượng)",
+"Bảng quay về snapshot trước; bước sau và tín hiệu Gold bị chặn"
+],
+[
+"Giữa các chặng",
+"Quy tắc kích hoạt của Airflow; tín hiệu Dataset",
+"Bước sau không chạy; luồng bán hàng chờ"
+]
+]
+}
+],
+[
+"p",
+"Mỗi lần ghi bảng có một dòng trong audit.etl_run_log (mốc trước và sau, số dòng, snapshot, trạng thái), và mọi kiểm tra mức bảng được ghi vào audit.dq_check_results kể cả khi đạt. Cơ chế giám sát dựa trên hai bảng này được trình bày ở Chương 5. Cơ chế kiểm soát còn ba giới hạn: chưa đối soát số dòng Bronze với hệ nguồn; Gold không kiểm tra khóa ngoại riêng mà dựa vào DQ-05 ở Silver; job bị dừng cưỡng bức sau khi commit nhưng trước khi kiểm tra xong thì không kịp quay về snapshot."
+]
+]

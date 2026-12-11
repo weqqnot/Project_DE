@@ -1,78 +1,47 @@
-# Project DE — Hạ tầng Lakehouse
+# Project DE — Lakehouse bán lẻ (Bronze → Silver → Gold)
 
-Hạ tầng Docker Compose cho dự án lakehouse: Oracle XE (nguồn OLTP mẫu), MinIO (object storage), PostgreSQL (metadata), Iceberg REST Catalog, Apache Spark (Master/Worker), Trino, Apache Airflow và Apache Superset.
+Dữ liệu bán hàng từ Oracle và CSV được Spark nạp qua 3 tầng Bronze → Silver → Gold, lưu dạng bảng Iceberg trên MinIO. Airflow điều phối hằng ngày. Người dùng truy vấn bằng Superset SQL Lab qua Trino.
 
-## 1. Yêu cầu
-
-- Docker Desktop (đã bật WSL2 backend trên Windows), kèm sẵn Docker Compose.
-- RAM trống tối thiểu khoảng 8GB.
-
-## 2. Cài đặt lần đầu sau khi clone
-
-```bash
-git clone <url-repo-cua-ban>
-cd project-de
-cp .env.example .env
+```mermaid
+flowchart LR
+    Source[Oracle + CSV] --> Spark
+    Airflow -->|gửi job| Spark
+    Spark -->|Bronze / Silver / Gold| Iceberg[Iceberg REST]
+    Iceberg --> MinIO[MinIO · bucket lakehouse]
+    Trino -->|đọc bảng| Iceberg
+    SQLLab[Superset SQL Lab] --> Trino
 ```
 
-Mở file `.env` vừa tạo, đổi toàn bộ giá trị `changeme` thành password của bạn (mỗi service một password khác nhau).
+## Bắt đầu nhanh
 
-> Nếu bạn đổi `MINIO_ROOT_PASSWORD`, `POSTGRES_PASSWORD` hoặc `ORACLE_APP_USER_PASSWORD`, phải sửa thêm các file sau cho khớp (các file này không tự đọc `.env`):
-> - `infrastructure/trino/etc/catalog/iceberg.properties`
-> - `infrastructure/trino/etc/catalog/postgresql.properties`
-> - `infrastructure/trino/etc/catalog/oracle.properties`
-> - `infrastructure/spark/conf/spark-defaults.conf`
+Máy Windows, Docker Desktop (WSL 2, RAM Docker ≥ 8 GB), Git, Python 3. Làm đầy đủ theo **[docs/01-cai-dat.md](docs/01-cai-dat.md)**; tóm tắt:
 
-> **Riêng `SUPERSET_DB_PASSWORD` — không được chứa ký tự `@ : / ? #`...** Password này bị nhúng vào connection string nội bộ của Superset; Superset/Alembic tự ghép lại chuỗi này ở nhiều điểm mà không có cách override từ bên ngoài, nên ký tự URL-reserved sẽ làm vỡ kết nối tới Postgres (chi tiết xem [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) mục 2). `AIRFLOW_DB_PASSWORD` không bị giới hạn này (đã tự xử lý qua script `render_db_conn.py`).
-
-## 3. Chạy hạ tầng
-
-```bash
-docker compose up -d
+```powershell
+Copy-Item .env.example .env          # rồi điền AIRFLOW__CORE__FERNET_KEY và mật khẩu (docs/02)
+# tạo chứng chỉ + tài khoản Trino: docs/01-cai-dat.md bước 5
+docker compose up -d --build
+python infrastructure/scripts/dang_ky_trino_superset.py --env-file .env
 ```
 
-Lần đầu chạy sẽ tải image, có thể mất 10–20 phút tuỳ mạng. Kiểm tra trạng thái:
+Rồi mở Airflow http://localhost:8083, bật `bronze`, `silver`, `gold`, `full_pipeline_DAG` và trigger `full_pipeline_DAG`.
 
-```bash
-docker compose ps
-```
+## Tài liệu
 
-Hướng dẫn chi tiết từng bước, cách xem log, cách dừng/xoá, và các lỗi thường gặp: xem [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md).
+| Tài liệu | Dành cho | Nội dung |
+|---|---|---|
+| [01-cai-dat.md](docs/01-cai-dat.md) | Người dựng máy mới | Cài đặt từng bước, có kết quả để đối chiếu |
+| [02-cau-hinh-env.md](docs/02-cau-hinh-env.md) | Người dựng, vận hành | Ý nghĩa từng biến `.env`, đổi mật khẩu sau khi đã chạy |
+| [03-kien-truc.md](docs/03-kien-truc.md) | Mọi người | Luồng dữ liệu, watermark, điều phối, 19 service và cổng, RAM |
+| [04-mo-hinh-du-lieu.md](docs/04-mo-hinh-du-lieu.md) | DE, người phân tích | Bảng từng tầng, khoá, SCD2, star schema, luật nghiệp vụ BR |
+| [05-chat-luong-du-lieu.md](docs/05-chat-luong-du-lieu.md) | DE, vận hành | Luật DQ-01…08, quarantine, kết quả kiểm tra, cảnh báo Superset |
+| [06-van-hanh-pipeline.md](docs/06-van-hanh-pipeline.md) | Vận hành | DAG và công tắc, chạy, theo dõi, xử lý lại khoảng ngày (backfill), email |
+| [07-xu-ly-su-co.md](docs/07-xu-ly-su-co.md) | Vận hành | Lỗi hạ tầng, job Spark, lùi lô sai, dựng lại bảng, phản ứng cảnh báo |
+| [08-sao-luu-khoi-phuc.md](docs/08-sao-luu-khoi-phuc.md) | Vận hành | Sao lưu Postgres / Oracle, khôi phục catalog, snapshot, dọn dẹp |
+| [09-tai-khoan-phan-quyen.md](docs/09-tai-khoan-phan-quyen.md) | Quản trị | Tài khoản từng hệ thống, quyền Trino, đổi mật khẩu |
+| [10-huong-dan-nguoi-dung.md](docs/10-huong-dan-nguoi-dung.md) | Người dùng dữ liệu | Dùng SQL Lab, bảng Gold, quy ước, câu SQL mẫu |
+| [11-phat-trien.md](docs/11-phat-trien.md) | Người sửa code | Cấu trúc repo, thêm bảng, chạy job tay, test |
 
-## 4. Truy cập nhanh các service
+## Lưu ý
 
-| Service | URL |
-|---|---|
-| MinIO Console | http://localhost:9001 |
-| Spark Master UI | http://localhost:8080 |
-| Trino UI | http://localhost:8082 |
-| Airflow Webserver | http://localhost:8083 |
-| Superset | http://localhost:8088 |
-
-Port lấy theo giá trị mặc định trong `.env.example` — nếu bạn đổi port trong `.env`, dùng port mới tương ứng. Tài khoản đăng nhập từng service xem trong `.env` (các biến `*_ADMIN_USER` / `*_ADMIN_PASSWORD`, `*_ROOT_USER` / `*_ROOT_PASSWORD`).
-
-## 5. Cấu trúc thư mục
-
-```
-project-de/
-├── .env.example          # Mẫu file cấu hình, copy thành .env rồi điền giá trị thật
-├── docker-compose.yml    # Khai báo toàn bộ service hạ tầng
-├── docs/                 # Tài liệu chi tiết
-│   ├── docker-compose-guide.md     # Giải thích ý nghĩa từng field trong docker-compose.yml
-│   └── huong-dan-chay-ha-tang.md   # Hướng dẫn chạy, truy cập, troubleshooting
-├── infrastructure/       # Config, Dockerfile & init script cho từng service
-│   ├── airflow/{Dockerfile,config,logs,plugins}/   # Dockerfile: build thêm JDK + pin pyspark
-│   ├── oracle/init/
-│   ├── postgres/init/
-│   ├── spark/{Dockerfile,conf}/       # Dockerfile: build thêm Python 3.12 (khớp driver Airflow)
-│   ├── superset/{Dockerfile,superset_config.py}/  # Dockerfile: build thêm driver Trino
-│   └── trino/etc/catalog/
-└── tests/                # DAG + job Spark dùng để test connectivity (mount vào container Airflow)
-    ├── dags/
-    └── jobs/
-```
-
-## 6. Tài liệu chi tiết
-
-- [docs/docker-compose-guide.md](docs/docker-compose-guide.md) — ý nghĩa các trường cấu hình (`environment`, `depends_on`, `healthcheck`...) và vai trò từng service trong `docker-compose.yml`.
-- [docs/huong-dan-chay-ha-tang.md](docs/huong-dan-chay-ha-tang.md) — hướng dẫn chạy từng bước, bảng truy cập đầy đủ, cách dừng/xoá, lỗi thường gặp.
+- Mật khẩu chỉ nằm trong `.env` (không đưa lên Git).
+- Dừng hệ thống bằng `docker compose stop`. **Không** dùng `docker compose down -v`: lệnh này xoá dữ liệu.

@@ -1,5 +1,11 @@
+# Mạng tách theo chức năng (mọi cổng chỉ publish ra 127.0.0.1):
+#   lakehouse_net: lớp dữ liệu - Oracle, MinIO, Postgres, REST catalog, Spark, Airflow, Trino, Mailpit
+#   bi_net       : lớp khai thác - Superset, Redis; chỉ thấy Trino, Postgres, Mailpit
+# stop_grace_period: Docker Desktop chỉ chờ ~3 giây rồi SIGKILL, không đủ để DB và gunicorn tắt êm.
 networks:
   lakehouse_net:
+    driver: bridge
+  bi_net:
     driver: bridge
 
 volumes:
@@ -7,26 +13,115 @@ volumes:
   minio_data:
   postgres_data:
   superset_home:
+  mailpit_data: # thư của Mailpit
+
+    # Xoay vòng log Docker: mỗi container tối đa 5 file x 10 MB
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# User ứng dụng MinIO (policy lakehouse-rw, tạo bởi minio-init), không dùng root key
+x-s3-env: &s3-env
+  AWS_ACCESS_KEY_ID: ${MINIO_APP_ACCESS_KEY:?Thieu MINIO_APP_ACCESS_KEY trong .env}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY:?Thieu MINIO_APP_SECRET_KEY trong .env}
+  AWS_REGION: us-east-1
+
+x-spark-common: &spark-common
+  build: ./infrastructure/spark
+  image: lakehouse-spark:3.5.5
+  pull_policy: build
+  restart: unless-stopped
+  logging: *default-logging
+  networks:
+    - lakehouse_net
+
+x-airflow-common: &airflow-common
+  build: ./infrastructure/airflow
+  image: lakehouse-airflow:2.9.3
+  pull_policy: build
+  user: "50000:0"
+  logging: *default-logging
+  environment: &airflow-env
+    <<: *s3-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py
+    AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # Thiếu Fernet key thì mật khẩu Connection/Variable lưu dạng rõ. Cách sinh: docs/01-cai-dat.md bước 4
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW__CORE__FERNET_KEY:?Thieu AIRFLOW__CORE__FERNET_KEY trong .env (xem docs/01-cai-dat.md buoc 4)}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
+    AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
+    # Địa chỉ Airflow nhìn từ máy host (cổng 8083, xem airflow-webserver.ports): dùng để tạo link trong email.
+    # Thiếu dòng này Airflow lấy mặc định localhost:8080 = giao diện Spark Master -> link log trong email mở nhầm trang
+    AIRFLOW__WEBSERVER__BASE_URL: http://localhost:8083
+    AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
+    PYTHONPATH: /opt/airflow/src
+    # Email cảnh báo: mặc định Mailpit; SMTP thật đặt qua các biến AIRFLOW_ALERT_SMTP_* trong .env
+    AIRFLOW_ALERT_EMAIL_TO: ${AIRFLOW_ALERT_EMAIL_TO:-alerts@example.com}
+    AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
+    AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
+    AIRFLOW__SMTP__SMTP_PORT: "${AIRFLOW_ALERT_SMTP_PORT:-1025}"
+    AIRFLOW__SMTP__SMTP_SSL: "${AIRFLOW_ALERT_SMTP_SSL:-False}"
+    AIRFLOW__SMTP__SMTP_STARTTLS: "${AIRFLOW_ALERT_SMTP_STARTTLS:-False}"
+    AIRFLOW__SMTP__SMTP_MAIL_FROM: ${AIRFLOW_ALERT_SMTP_FROM:-airflow@example.com}
+    SPARK_CONF_DIR: /opt/spark/conf
+    ORACLE_APP_USER: ${ORACLE_APP_USER}
+    ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
+    AIRFLOW__WEBSERVER__WORKERS: 2
+    # Lối đọc Trino cho DAG/script: HTTPS 8443 + mật khẩu, airflow_service chỉ đọc iceberg
+    AIRFLOW_CONN_TRINO_DEFAULT: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "airflow_service", "password": "${TRINO_AIRFLOW_PASSWORD:-}"}'
+    TRINO_CA_CERT: /opt/airflow/trino-ca/ca.crt
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true" # /health cổng 8974, dùng cho healthcheck
+    # Quét DAG tuần tự: 2 tiến trình song song cùng ghi một Dataset gây lỗi duplicate key khi dựng mới
+    AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+  volumes:
+    - ./infrastructure/airflow/dags:/opt/airflow/dags
+    - ./infrastructure/airflow/logs:/opt/airflow/logs
+    - ./infrastructure/airflow/plugins:/opt/airflow/plugins
+    - ./infrastructure/airflow/config:/opt/airflow/config
+    - ./src:/opt/airflow/src
+    - ./infrastructure/spark/conf:/opt/spark/conf
+    - ./data:/opt/airflow/data:ro
+    - ./infrastructure/trino/.auth/public:/opt/airflow/trino-ca:ro # chỉ CA công khai
+  networks:
+    - lakehouse_net
+
+x-superset-common: &superset-common
+  build: ./infrastructure/superset
+  image: lakehouse-superset:3.1.0
+  pull_policy: build
+  logging: *default-logging
+  environment: &superset-env
+    SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+    SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?Thieu REDIS_PASSWORD trong .env}
+  volumes:
+    - ./infrastructure/superset:/app/pythonpath # superset_config.py được nạp từ đây
+    - superset_home:/app/superset_home
+  networks:
+    - bi_net
 
 services:
-  # ======================================================================
-  # Oracle Database XE — nguồn dữ liệu OLTP mẫu cho pipeline ingest
-  # ======================================================================
+  # Oracle Database XE - nguồn dữ liệu
   oracle-db:
-    image: ${ORACLE_IMAGE}
+    image: gvenzl/oracle-xe:21-slim
     container_name: oracle-db
+    mem_limit: 2560m
+    logging: *default-logging
     restart: unless-stopped
+    stop_grace_period: 60s
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD}
       APP_USER: ${ORACLE_APP_USER}
       APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     ports:
-      - "${ORACLE_PORT}:1521"
+      - "127.0.0.1:1521:1521"
     volumes:
       - oracle_data:/opt/oracle/oradata
-      - ./infrastructure/oracle/init:/container-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD", "healthcheck.sh"]
+      test: [ "CMD", "healthcheck.sh" ]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -34,26 +129,25 @@ services:
     networks:
       - lakehouse_net
 
-  # ======================================================================
-  # MinIO — S3-compatible object storage cho Iceberg warehouse
-  # ======================================================================
-  # Image Bitnami: bundle san ca mc client, tu tao bucket qua MINIO_DEFAULT_BUCKETS
+  # MinIO - object storage S3 cho Iceberg warehouse
   minio:
-    image: ${MINIO_IMAGE}
+    image: bitnamilegacy/minio:2025.4.22-debian-12-r2
     container_name: minio
+    mem_limit: 1g
+    logging: *default-logging
     restart: unless-stopped
     environment:
+      GOMEMLIMIT: 512MiB # Go dọn rác sớm, không giữ ~700 MB cache
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_DEFAULT_BUCKETS: ${MINIO_BUCKET}
-      MINIO_BROWSER: "on"
+      MINIO_BROWSER: "on" # image Bitnami mặc định tắt console 9001
     ports:
-      - "${MINIO_API_PORT}:9000"
-      - "${MINIO_CONSOLE_PORT}:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/bitnami/minio/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: [ "CMD", "mc", "ready", "local" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -61,297 +155,415 @@ services:
     networks:
       - lakehouse_net
 
-  # ======================================================================
-  # PostgreSQL — metadata DB dùng chung cho Airflow, Superset, Iceberg catalog
-  # ======================================================================
+  # Tạo bucket, bật versioning + ILM, tạo user ứng dụng (chạy 1 lần rồi thoát)
+  minio-init:
+    image: bitnamilegacy/minio:2025.4.22-debian-12-r2
+    container_name: minio-init
+    mem_limit: 256m
+    logging: *default-logging
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?Thieu MINIO_APP_ACCESS_KEY trong .env}
+      MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?Thieu MINIO_APP_SECRET_KEY trong .env}
+      MINIO_APP_BUCKETS: ${MINIO_APP_BUCKETS:-lakehouse} # phải chứa bucket của CATALOG_WAREHOUSE
+    entrypoint: [ "/bin/sh", "/init-minio.sh" ]
+    volumes:
+      - ./infrastructure/minio/init-minio.sh:/init-minio.sh:ro
+    networks:
+      - lakehouse_net
+
+  # PostgreSQL - metadata DB dùng chung cho Airflow, Superset, Iceberg catalog
   postgres:
-    image: ${POSTGRES_IMAGE}
+    image: postgres:16.16-alpine
     container_name: postgres
+    mem_limit: 1g
+    logging: *default-logging
     restart: unless-stopped
+    stop_grace_period: 30s
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      AIRFLOW_DB: ${AIRFLOW_DB}
-      AIRFLOW_DB_USER: ${AIRFLOW_DB_USER}
+      # Dùng trong init/01-init-databases.sh để tạo user airflow/superset/iceberg
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
-      SUPERSET_DB: ${SUPERSET_DB}
-      SUPERSET_DB_USER: ${SUPERSET_DB_USER}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
-      ICEBERG_CATALOG_DB: ${ICEBERG_CATALOG_DB}
-      ICEBERG_CATALOG_DB_USER: ${ICEBERG_CATALOG_DB_USER}
       ICEBERG_CATALOG_DB_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      # Kiểm qua TCP: lần khởi tạo đầu, server tạm chỉ nghe Unix socket nên không được coi là sẵn sàng
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER}" ]
       interval: 10s
       timeout: 5s
       retries: 10
     networks:
       - lakehouse_net
+      - bi_net # Superset lưu metadata ở DB superset
 
-  # ======================================================================
-  # Iceberg REST Catalog — catalog service cho Spark & Trino
-  # ======================================================================
+  # Sao lưu Postgres (catalog Iceberg + Airflow + Superset) mỗi 24h ra ./backups/postgres
+  pg-backup:
+    image: postgres:16.16-alpine
+    container_name: pg-backup
+    mem_limit: 256m
+    logging: *default-logging
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_DATABASES: ${BACKUP_DATABASES:-} # rỗng = sao lưu mọi database
+    entrypoint: [ "/bin/sh", "/pg_backup.sh" ]
+    volumes:
+      - ./infrastructure/backup/pg_backup.sh:/pg_backup.sh:ro
+      - ./backups/postgres:/backups
+    healthcheck:
+      # unhealthy nếu lần sao lưu thành công gần nhất đã quá 36 giờ
+      test: [ "CMD-SHELL", "find /backups/.last_success -mmin -2160 | grep -q ." ]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 15m
+    networks:
+      - lakehouse_net
+
+  # Iceberg REST Catalog - catalog cho Spark và Trino (không publish cổng: REST catalog không có auth)
   iceberg-rest:
-    image: ${ICEBERG_REST_IMAGE}
+    image: tabulario/iceberg-rest:1.6.0
     container_name: iceberg-rest
+    mem_limit: 640m
+    logging: *default-logging
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     environment:
+      <<: *s3-env
+      JAVA_TOOL_OPTIONS: "-Xmx384m"
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
-      CATALOG_URI: jdbc:postgresql://postgres:5432/${ICEBERG_CATALOG_DB}
-      CATALOG_JDBC_USER: ${ICEBERG_CATALOG_DB_USER}
+      CATALOG_URI: jdbc:postgresql://postgres:5432/iceberg_catalog_lakehouse
+      CATALOG_JDBC_USER: iceberg
       CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_DB_PASSWORD}
-      CATALOG_WAREHOUSE: ${ICEBERG_WAREHOUSE}
+      CATALOG_WAREHOUSE: s3://lakehouse/
       CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
       CATALOG_S3_ENDPOINT: http://minio:9000
       CATALOG_S3_PATH__STYLE__ACCESS: "true"
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      AWS_REGION: us-east-1
-    ports:
-      - "${ICEBERG_REST_PORT}:8181"
+    healthcheck:
+      # Image không có curl/wget: gọi GET /v1/config qua bash /dev/tcp
+      test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8181 && printf 'GET /v1/config HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     networks:
       - lakehouse_net
 
-  # ======================================================================
-  # Apache Spark — Master & Worker, đọc/viết Iceberg table qua REST catalog
-  # ======================================================================
+  # Apache Spark - Master & Worker (không publish 7077: Spark standalone không có auth)
   spark-master:
-    build:
-      context: ./infrastructure/spark
-      args:
-        SPARK_IMAGE: ${SPARK_IMAGE}
-    image: lakehouse-spark:3.5.5
+    <<: *spark-common
     container_name: spark-master
-    restart: unless-stopped
-    command:
-      - /opt/spark/bin/spark-class
-      - org.apache.spark.deploy.master.Master
-      - --host
-      - spark-master
-      - --port
-      - "7077"
-      - --webui-port
-      - "8080"
+    mem_limit: 512m
+    command: [ "/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master" ]
+    environment:
+      SPARK_DAEMON_MEMORY: 256m # Master chỉ điều phối, mặc định 1 GB là thừa
     ports:
-      - "${SPARK_MASTER_PORT}:7077"
-      - "${SPARK_MASTER_UI_PORT}:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./infrastructure/spark/conf:/opt/spark/conf
-    networks:
-      - lakehouse_net
+    healthcheck:
+      test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   spark-worker:
-    build:
-      context: ./infrastructure/spark
-      args:
-        SPARK_IMAGE: ${SPARK_IMAGE}
-    image: lakehouse-spark:3.5.5
+    <<: *spark-common
     container_name: spark-worker
-    restart: unless-stopped
+    mem_limit: 3584m
     depends_on:
-      - spark-master
-    command:
-      - /opt/spark/bin/spark-class
-      - org.apache.spark.deploy.worker.Worker
-      - --cores
-      - "${SPARK_WORKER_CORES}"
-      - --memory
-      - "${SPARK_WORKER_MEMORY}"
-      - --webui-port
-      - "8081"
-      - spark://spark-master:7077
+      spark-master:
+        condition: service_healthy
+    command: [ "/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "--cores", "2", "--memory", "2G", "spark://spark-master:7077" ]
+    environment:
+      <<: *s3-env
+      SPARK_WORKER_OPTS: "-Dspark.worker.cleanup.enabled=true -Dspark.worker.cleanup.appDataTtl=86400"
+      SPARK_DAEMON_MEMORY: 256m # heap tiến trình Worker; RAM executor đặt trong spark-defaults.conf
     ports:
-      - "${SPARK_WORKER_UI_PORT}:8081"
+      - "127.0.0.1:8081:8081"
     volumes:
-      - ./infrastructure/spark/conf:/opt/spark/conf
-    networks:
-      - lakehouse_net
+      - ./data:/opt/airflow/data:ro
+    healthcheck:
+      test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '" ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
-  # ======================================================================
-  # Trino — query engine, federation Iceberg / Postgres / Oracle
-  # ======================================================================
+  # Trino - query engine (catalog iceberg, oracle)
   trino:
-    image: ${TRINO_IMAGE}
+    image: trinodb/trino:455
     container_name: trino
+    mem_limit: 1536m # heap 1 GB (jvm.config) + ~0,5 GB ngoài heap
+    logging: *default-logging
     restart: unless-stopped
+    env_file:
+      # Không bắt buộc, để các service khác vẫn chạy được khi chưa chạy init-auth.sh
+      - path: ./infrastructure/trino/.auth/trino.env
+        required: false
+    environment:
+      <<: *s3-env
+      ORACLE_APP_USER: ${ORACLE_APP_USER}
+      ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}
     depends_on:
       iceberg-rest:
-        condition: service_started
-      postgres:
         condition: service_healthy
     ports:
-      - "${TRINO_PORT}:8080"
+      - "127.0.0.1:8082:8443"
     volumes:
-      - ./infrastructure/trino/etc:/etc/trino
+      - ./infrastructure/trino/etc:/etc/trino:ro
+      - ./infrastructure/trino/.auth/files:/run/trino-auth:ro
     networks:
       - lakehouse_net
+      - bi_net # cửa duy nhất để Superset đọc dữ liệu (HTTPS 8443 + superset_service)
 
-  # ======================================================================
-  # Apache Airflow — init (migrate DB + tạo admin), webserver, scheduler
-  # ======================================================================
+  # Apache Airflow - init (migrate DB, tạo pool, tạo admin), webserver, scheduler
   airflow-init:
-    build:
-      context: ./infrastructure/airflow
-      args:
-        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
-    image: lakehouse-airflow:2.9.3
+    <<: *airflow-common
     container_name: airflow-init
+    mem_limit: 1536m
     depends_on:
       postgres:
         condition: service_healthy
-    environment: &airflow-common-env
-      AIRFLOW__CORE__EXECUTOR: LocalExecutor
-      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: python3 /opt/airflow/config/render_db_conn.py
-      AIRFLOW_DB_USER: ${AIRFLOW_DB_USER}
-      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
-      AIRFLOW_DB: ${AIRFLOW_DB}
-      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW__WEBSERVER__SECRET_KEY}
-      AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: "Asia/Ho_Chi_Minh"
-      AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
-    user: "${AIRFLOW_UID}:0"
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
     entrypoint: /bin/bash
     command:
       - -c
       - |
         set -e
         airflow db migrate
-        airflow users create \
-          --username "${AIRFLOW_ADMIN_USER}" \
-          --password "${AIRFLOW_ADMIN_PASSWORD}" \
-          --firstname "${AIRFLOW_ADMIN_FIRSTNAME}" \
-          --lastname "${AIRFLOW_ADMIN_LASTNAME}" \
-          --role Admin \
-          --email "${AIRFLOW_ADMIN_EMAIL}" || true
-    volumes:
-      - ./tests/dags:/opt/airflow/dags
-      - ./infrastructure/airflow/logs:/opt/airflow/logs
-      - ./infrastructure/airflow/plugins:/opt/airflow/plugins
-      - ./infrastructure/airflow/config:/opt/airflow/config
-      - ./tests/jobs:/opt/airflow/jobs
-    networks:
-      - lakehouse_net
+        # Mọi job Spark (pool="spark") chạy lần lượt: worker chỉ có 2 core / 2G
+        airflow pools set spark 1 "Worker Spark 2 core: chay lan luot"
+        if airflow users list -o plain | awk 'NR > 1 { print $$2 }' | grep -qxF "$$AIRFLOW_ADMIN_USER"; then
+          echo "Admin $$AIRFLOW_ADMIN_USER da ton tai, bo qua"
+        else
+          airflow users create \
+            --username "$$AIRFLOW_ADMIN_USER" \
+            --password "$$AIRFLOW_ADMIN_PASSWORD" \
+            --firstname "Admin" \
+            --lastname "Admin" \
+            --role Admin \
+            --email "admin@example.com"
+        fi
 
   airflow-webserver:
-    build:
-      context: ./infrastructure/airflow
-      args:
-        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
-    image: lakehouse-airflow:2.9.3
+    <<: *airflow-common
     container_name: airflow-webserver
+    mem_limit: 1536m
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    environment: *airflow-common-env
-    user: "${AIRFLOW_UID}:0"
-    command: webserver
+    # --single-child: chỉ webserver nhận SIGTERM rồi tự đóng gunicorn theo thứ tự.
+    # Xoá file pid cũ: sau `stop` rồi `start`, gunicorn thấy pid cũ và treo 120 giây.
+    entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
+    command: [ "bash", "-c", "rm -f /opt/airflow/airflow-webserver.pid && exec airflow webserver" ]
     ports:
-      - "${AIRFLOW_WEBSERVER_PORT}:8080"
-    volumes:
-      - ./tests/dags:/opt/airflow/dags
-      - ./infrastructure/airflow/logs:/opt/airflow/logs
-      - ./infrastructure/airflow/plugins:/opt/airflow/plugins
-      - ./infrastructure/airflow/config:/opt/airflow/config
-      - ./tests/jobs:/opt/airflow/jobs
+      - "127.0.0.1:8083:8080"
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1"]
+      test: [ "CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1" ]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 60s
-    networks:
-      - lakehouse_net
 
   airflow-scheduler:
-    build:
-      context: ./infrastructure/airflow
-      args:
-        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE}
-    image: lakehouse-airflow:2.9.3
+    <<: *airflow-common
     container_name: airflow-scheduler
+    mem_limit: 3g
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
-    environment: *airflow-common-env
-    user: "${AIRFLOW_UID}:0"
+      iceberg-rest:
+        condition: service_healthy
+      spark-master:
+        condition: service_healthy
+    # --single-child: chỉ scheduler nhận SIGTERM, tự đóng LocalExecutor trước các tiến trình con
+    entrypoint: [ "/usr/bin/dumb-init", "--single-child", "--", "/entrypoint" ]
     command: scheduler
-    volumes:
-      - ./tests/dags:/opt/airflow/dags
-      - ./infrastructure/airflow/logs:/opt/airflow/logs
-      - ./infrastructure/airflow/plugins:/opt/airflow/plugins
-      - ./infrastructure/airflow/config:/opt/airflow/config
-      - ./tests/jobs:/opt/airflow/jobs
-    networks:
-      - lakehouse_net
+    healthcheck:
+      test: [ "CMD-SHELL", "curl --fail http://localhost:8974/health || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
-  # ======================================================================
-  # Apache Superset — BI / dashboard trên dữ liệu lakehouse (qua Trino)
-  # ======================================================================
+  # Dọn log task Airflow cũ hơn 30 ngày; chạy 1 lần mỗi `up` rồi thoát
+  # (chạy tay: docker compose run --rm airflow-log-cleanup)
+  airflow-log-cleanup:
+    image: lakehouse-airflow:2.9.3
+    container_name: airflow-log-cleanup
+    user: "50000:0"
+    mem_limit: 64m
+    logging: *default-logging
+    restart: "no"
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully # image Airflow đã được build
+    entrypoint: [ "/bin/sh", "/clean_logs.sh" ]
+    environment:
+      AIRFLOW_LOG_RETENTION_DAYS: ${AIRFLOW_LOG_RETENTION_DAYS:-30}
+    volumes:
+      - ./infrastructure/airflow-log-cleanup/clean_logs.sh:/clean_logs.sh:ro
+      - ./infrastructure/airflow/logs:/logs
+    network_mode: none
+
+  # Apache Superset
   superset-init:
-    build:
-      context: ./infrastructure/superset
-      args:
-        SUPERSET_IMAGE: ${SUPERSET_IMAGE}
-    image: lakehouse-superset:3.1.0
+    <<: *superset-common
     container_name: superset-init
+    mem_limit: 1536m
     depends_on:
       postgres:
         condition: service_healthy
-    environment: &superset-common-env
-      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
-      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
-      DATABASE_DIALECT: postgresql
-      DATABASE_USER: ${SUPERSET_DB_USER}
-      DATABASE_PASSWORD: ${SUPERSET_DB_PASSWORD}
-      DATABASE_HOST: postgres
-      DATABASE_PORT: 5432
-      DATABASE_DB: ${SUPERSET_DB}
+    environment:
+      <<: *superset-env
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
     entrypoint: /bin/bash
     command:
       - -c
       - |
+        set -e
         superset db upgrade
-        superset fab create-admin \
-          --username "${SUPERSET_ADMIN_USER}" \
-          --password "${SUPERSET_ADMIN_PASSWORD}" \
-          --firstname "${SUPERSET_ADMIN_FIRSTNAME}" \
-          --lastname "${SUPERSET_ADMIN_LASTNAME}" \
-          --email "${SUPERSET_ADMIN_EMAIL}" || true
+        if superset fab list-users 2>/dev/null | grep -qF "username:$$SUPERSET_ADMIN_USER "; then
+          echo "Admin $$SUPERSET_ADMIN_USER da ton tai, bo qua"
+        else
+          superset fab create-admin \
+            --username "$$SUPERSET_ADMIN_USER" \
+            --password "$$SUPERSET_ADMIN_PASSWORD" \
+            --firstname "Admin" \
+            --lastname "Admin" \
+            --email "admin@example.com"
+        fi
         superset init
-    volumes:
-      - ./infrastructure/superset:/app/pythonpath
-      - superset_home:/app/superset_home
-    networks:
-      - lakehouse_net
 
   superset:
-    build:
-      context: ./infrastructure/superset
-      args:
-        SUPERSET_IMAGE: ${SUPERSET_IMAGE}
-    image: lakehouse-superset:3.1.0
+    <<: *superset-common
     container_name: superset
+    mem_limit: 1536m
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8088:8088"
+    healthcheck:
+      test: [ "CMD-SHELL", "curl --fail http://localhost:8088/health || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # Valkey (fork BSD-3 của Redis, tương thích redis://) - broker Celery cho Superset Alerts & Reports
+  redis:
+    image: valkey/valkey:8.1.9-alpine
+    container_name: redis
+    mem_limit: 256m
+    logging: *default-logging
+    restart: unless-stopped
+    user: valkey
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Thieu REDIS_PASSWORD trong .env}
+    # Mật khẩu ghi vào file cấu hình (quyền 600), không đưa lên dòng lệnh để không lộ qua ps
+    entrypoint: [ "sh", "-c", "umask 077; printf 'requirepass \"%s\"\\n' \"$$REDIS_PASSWORD\" > /tmp/valkey.conf && exec valkey-server /tmp/valkey.conf" ]
+    healthcheck:
+      test: [ "CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" valkey-cli ping | grep -q PONG" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - bi_net
+
+  # Superset Celery Worker & Beat (Alerts & Reports)
+  superset-worker:
+    <<: *superset-common
+    container_name: superset-worker
+    mem_limit: 1g
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    command: [ "celery", "--app=superset.tasks.celery_app:app", "worker", "-O", "fair", "-c", "2" ]
+    healthcheck:
+      # Ghi đè healthcheck của image (gọi :8088, container Celery không có)
+      test: [ "CMD-SHELL", "celery -A superset.tasks.celery_app:app inspect ping -d celery@$$HOSTNAME" ]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 60s
+
+  superset-beat:
+    <<: *superset-common
+    container_name: superset-beat
+    mem_limit: 512m
     restart: unless-stopped
     depends_on:
       superset-init:
         condition: service_completed_successfully
-    environment: *superset-common-env
-    ports:
-      - "${SUPERSET_PORT}:8088"
+      redis:
+        condition: service_healthy
+    command: [ "celery", "--app=superset.tasks.celery_app:app", "beat", "--pidfile=/tmp/celerybeat.pid", "-s", "/tmp/celerybeat-schedule" ]
+    healthcheck:
+      # Beat không mở cổng nào: kiểm tra tiến trình trong pidfile còn sống
+      test: [ "CMD-SHELL", "kill -0 \"$$(cat /tmp/celerybeat.pid)\"" ]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # Mailpit - SMTP và Web UI xem email báo cáo / cảnh báo local
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    container_name: mailpit
+    mem_limit: 128m
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      MP_ALLOWED_HOSTS: localhost:8025 # chặn DNS rebinding cho Web UI
+      MP_DATABASE: /data/mailpit.db    # lưu thư vào volume bên dưới; thiếu biến này Mailpit lưu ở /tmp, tạo lại container là mất
+      MP_MAX_MESSAGES: 5000            # giữ tối đa 5.000 thư, vượt thì xoá thư cũ nhất
+      MP_MAX_AGE: 30d                  # thư quá 30 ngày tự xoá
     volumes:
-      - ./infrastructure/superset:/app/pythonpath
-      - superset_home:/app/superset_home
+      - mailpit_data:/data             # chỉ mất khi chạy `docker compose down -v`
     networks:
-      - lakehouse_net
+      - lakehouse_net # Airflow gửi mail
+      - bi_net # Superset gửi mail
+    ports:
+      - "127.0.0.1:8025:8025" # Web UI: http://localhost:8025
+      - "127.0.0.1:1025:1025" # SMTP: mailpit:1025

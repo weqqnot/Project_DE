@@ -1,0 +1,159 @@
+<mxfile host="Electron">
+  <diagram name="Bronze code flow" id="bronze-code-flow">
+    <mxGraphModel dx="1500" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1800" pageHeight="1340" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="Luồng hoạt động tầng Bronze (bronze_ingestor.py)" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=22;fontStyle=1;fontColor=#111111;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="10" width="1720" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="secA" value="A. Khởi động job" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6B7280;strokeWidth=1.5;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontStyle=1;fontSize=15;fontColor=#374151;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="150" width="1720" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="yaml" value="&lt;b&gt;bronze_tables.yaml&lt;/b&gt;&lt;br&gt;(nguồn nào → bảng nào, ánh xạ cột, cột mốc)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E5E7EB;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="790" y="66" width="330" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="A1" value="&lt;b&gt;Airflow gọi job&lt;/b&gt;&lt;br&gt;mỗi bảng, mỗi nguồn (Oracle / CSV) là 1 task&lt;br&gt;có thể kèm khoảng ngày cần xử lý lại" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E5E7EB;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="70" y="200" width="330" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="A2" value="&lt;b&gt;Chuẩn bị lần chạy&lt;/b&gt;&lt;br&gt;đọc tham số, tạo mã lần chạy,&lt;br&gt;mở Spark, chuẩn bị sổ nhật ký" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="440" y="200" width="320" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="A3" value="&lt;b&gt;Lấy danh sách bảng cần nạp&lt;/b&gt;&lt;br&gt;từ file cấu hình, bỏ bảng đang tắt" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="800" y="200" width="310" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="A4" value="&lt;b&gt;Lần lượt nạp từng bảng&lt;/b&gt;&lt;br&gt;mỗi bảng được ghi giờ bắt đầu,&lt;br&gt;giờ kết thúc và trạng thái" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1150" y="200" width="300" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="A5" value="&lt;b&gt;Bảng bị lỗi&lt;/b&gt;&lt;br&gt;ghi lại lỗi vào nhật ký&lt;br&gt;rồi nạp tiếp bảng sau" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#B91C1C;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1490" y="200" width="240" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="secB" value="B. Nạp 1 bảng từ 1 nguồn" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6B7280;strokeWidth=1.5;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontStyle=1;fontSize=15;fontColor=#374151;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="400" width="1720" height="560" as="geometry" />
+        </mxCell>
+        <mxCell id="ddl" value="&lt;b&gt;sql/ddl/bronze/&amp;lt;bảng&amp;gt;.sql&lt;/b&gt;&lt;br&gt;(cột, kiểu, phân vùng)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E5E7EB;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="70" y="450" width="330" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="ora" value="&lt;b&gt;Oracle XE&lt;/b&gt;&lt;br&gt;LAKEHOUSE.&amp;lt;BẢNG&amp;gt;&lt;br&gt;(JDBC)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E5E7EB;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="830" y="450" width="160" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="csv" value="&lt;b&gt;Tệp CSV&lt;/b&gt;&lt;br&gt;data/&amp;lt;bảng&amp;gt;/&lt;br&gt;YYYY-MM-DD.csv" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E5E7EB;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="450" width="160" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="S1" value="&lt;b&gt;1. Tạo bảng từ DDL&lt;/b&gt;&lt;br&gt;nếu chưa có;&lt;br&gt;kiểm tra cột khai báo trong yaml&lt;br&gt;có trong bảng" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="70" y="570" width="330" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="S2" value="&lt;b&gt;2. Tìm mốc của nguồn&lt;/b&gt;&lt;br&gt;đã nạp tới đâu (tính riêng Oracle / CSV);&lt;br&gt;nếu xử lý lại: khoảng ngày&lt;br&gt;phải nằm trong phần đã nạp" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="450" y="570" width="330" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="S3" value="&lt;b&gt;3. Đọc phần mới&lt;/b&gt;&lt;br&gt;Oracle: các dòng mới hơn mốc&lt;br&gt;CSV: các tệp có ngày mới hơn mốc&lt;br&gt;(xử lý lại: đọc đúng khoảng ngày đó)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="830" y="570" width="330" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="S4" value="&lt;b&gt;4. Đếm và kiểm tra&lt;/b&gt;&lt;br&gt;đếm số dòng, tìm mốc mới,&lt;br&gt;đếm giá trị sai kiểu" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="570" width="330" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="skip" value="&lt;b&gt;Không có gì mới&lt;/b&gt;&lt;br&gt;đánh dấu Skipped&lt;br&gt;và dừng bảng này" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFEDD5;strokeColor=#C2410C;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1580" y="570" width="160" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="S5" value="&lt;b&gt;5. Chuẩn hoá&lt;/b&gt;&lt;br&gt;đổi tên cột, ép kiểu theo DDL,&lt;br&gt;thêm 6 cột metadata&lt;br&gt;(lúc nạp, lần chạy, nguồn, tệp...)" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="1210" y="780" width="330" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="S6" value="&lt;b&gt;6. Ghi Bronze&lt;/b&gt;&lt;br&gt;lần đầu: ghi đè phần của nguồn này&lt;br&gt;sau đó: ghi thêm (append);&lt;br&gt;lưu lại snapshot" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="830" y="780" width="330" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="bronze" value="&lt;b&gt;lakehouse.bronze.&amp;lt;bảng&amp;gt;&lt;/b&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="450" y="815" width="330" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" value="Chú thích: xám = đầu vào / cấu hình · xanh dương = bước xử lý · cam = bỏ qua · đỏ = lỗi · vàng = nhật ký · xanh lá = bảng đích" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=12;fontStyle=2;fontColor=#374151;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="70" y="800" width="330" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="secC" value="C. Kết thúc job" style="rounded=1;arcSize=2;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#6B7280;strokeWidth=1.5;dashed=1;dashPattern=6 4;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontStyle=1;fontSize=15;fontColor=#374151;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="40" y="1000" width="1720" height="310" as="geometry" />
+        </mxCell>
+        <mxCell id="C1" value="&lt;b&gt;Ghi nhật ký&lt;/b&gt;&lt;br&gt;mỗi bảng 1 dòng: mốc, số dòng,&lt;br&gt;snapshot, thời gian, trạng thái" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="70" y="1050" width="330" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="audit" value="&lt;b&gt;audit.etl_run_log&lt;/b&gt;" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="70" y="1220" width="330" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="C2" value="&lt;b&gt;Trả mã thoát&lt;/b&gt;&lt;br&gt;có bảng lỗi → 1&lt;br&gt;không bảng nào có dữ liệu mới → 99&lt;br&gt;còn lại → 0" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="450" y="1050" width="330" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="C3" value="&lt;b&gt;Airflow nhận kết quả&lt;/b&gt;&lt;br&gt;0 → thành công&lt;br&gt;99 → Skipped, không chạy Silver&lt;br&gt;1 → thất bại" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E5E7EB;strokeColor=#1F2937;strokeWidth=2;fontFamily=Helvetica;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="830" y="1050" width="400" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="A1" target="A2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="A2" target="A3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="yaml" target="A3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="A3" target="A4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="lỗi" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="A4" target="A5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="từng bảng" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;exitX=0.3;exitY=1;entryX=0.698;entryY=0;" edge="1" parent="1" source="A4" target="secB">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="bảng tiếp theo" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.785;exitY=0;entryX=0.8;entryY=1;" edge="1" parent="1" source="secB" target="A4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="ddl" target="S1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;entryX=0.24;entryY=0;" edge="1" parent="1" source="ora" target="S3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;entryX=0.76;entryY=0;" edge="1" parent="1" source="csv" target="S3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="S1" target="S2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="S2" target="S3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="S3" target="S4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" value="0 dòng" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="S4" target="skip">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" value="không có tệp / dòng nào" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="S3" target="skip">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="995" y="750" />
+              <mxPoint x="1660" y="750" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e15" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="S4" target="S5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="S5" target="S6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="S6" target="bronze">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e18" value="xong mọi bảng" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;exitX=0.113;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="secB" target="C1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e19" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="C1" target="audit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e20" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="C1" target="C2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#1F2937;strokeWidth=2;endArrow=block;endFill=1;fontSize=12;fontFamily=Helvetica;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="C2" target="C3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
