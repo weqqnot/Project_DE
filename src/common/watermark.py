@@ -27,7 +27,7 @@ def get_last_watermark(spark: SparkSession, full_table: str, watermark_column: s
 #Lấy mốc của bảng Silver
 def get_silver_watermarks(spark: SparkSession, silver_table: str, quarantine_table: str, watermark_column: str) -> dict:
     columns = ["_source_system", watermark_column]
-    loaded = []  # các dòng đã xử lý: dòng đúng (Silver) + dòng lỗi của bảng này (Quarantine)
+    loaded = []  
     if spark.catalog.tableExists(silver_table):
         loaded.append(spark.table(silver_table).select(*columns))
     if spark.catalog.tableExists(quarantine_table):
@@ -44,21 +44,19 @@ def get_silver_watermarks(spark: SparkSession, silver_table: str, quarantine_tab
     return watermarks
 
 
-# lấy dòng mới trong oracle
-def build_incremental_predicate(watermark_column: str, last_value) -> str | None:
+# lấy dòng mới trong oracle (>= mốc trừ lookback để không bỏ sót dòng trùng timestamp hoặc commit muộn)
+def build_incremental_predicate(watermark_column: str, last_value, lookback_seconds: int = 0) -> str | None:
     if last_value is None:
         return None
-    value = last_value.strftime("%Y-%m-%d %H:%M:%S.%f")
-    return f"\"{watermark_column}\" > TO_TIMESTAMP('{value}', 'YYYY-MM-DD HH24:MI:SS.FF6')"
+    if lookback_seconds < 0:
+        raise ValueError(f"lookback_seconds phải >= 0, nhận {lookback_seconds}")
+    since = last_value - timedelta(seconds=lookback_seconds)
+    value = since.strftime("%Y-%m-%d %H:%M:%S.%f")
+    return f"\"{watermark_column}\" >= TO_TIMESTAMP('{value}', 'YYYY-MM-DD HH24:MI:SS.FF6')"
 
 
 # Điều kiện Oracle lấy các dòng trong một khoảng ngày (dùng khi xử lý lại)
 def build_window_predicate(watermark_column: str, from_date: date, to_date: date) -> str:
-    """Lấy trọn các ngày từ from_date đến hết to_date, theo giá trị lưu trong Oracle.
-
-    Vd ("updated_at", 2026-12-05, 2026-12-06)
-       -> "updated_at" >= DATE '2026-12-05' AND "updated_at" < DATE '2026-12-07'
-    """
     day_after = to_date + timedelta(days=1)
     return (f"\"{watermark_column}\" >= DATE '{from_date.isoformat()}' "
             f"AND \"{watermark_column}\" < DATE '{day_after.isoformat()}'")

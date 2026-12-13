@@ -1,35 +1,8 @@
-"""Nạp dữ liệu nguồn (Oracle, file CSV) vào tầng Bronze.
-
-Cách chạy (Airflow: mỗi bảng 1 DAG, mỗi nguồn 1 task):
-    spark-submit bronze_ingestor.py --source oracle                    # mọi bảng có nguồn oracle
-    spark-submit bronze_ingestor.py --source csv --tables customers    # chỉ bảng customers
-    spark-submit bronze_ingestor.py --source csv --from-date 2026-12-05 --to-date 2026-12-05
-                                                                       # xử lý lại ngày 05/12 (đã nạp trước đó)
-
-"Lấy gì, đẩy vào đâu" không viết trong code mà khai báo ở 2 chỗ:
-    config/bronze_tables.yaml     nguồn nào -> bảng Bronze nào, cột nguồn nào -> cột Bronze nào
-    sql/ddl/bronze/<bảng>.sql     bảng Bronze có những cột nào, kiểu gì
-
-Mỗi entity (customers, stores, products, sales) có đúng 1 bảng Bronze.
-Oracle và CSV cùng ghi vào bảng đó, phân biệt bằng cột _source_system.
-
-Các bước nạp 1 bảng (hàm load_table):
-    1. Tạo bảng Bronze từ DDL nếu chưa có
-    2. Tìm mốc đã nạp của nguồn này (mỗi nguồn một mốc riêng)
-       Xử lý lại (--from-date/--to-date): kiểm tra khoảng ngày nằm trong phần đã nạp
-    3. Đọc phần mới hơn mốc, hoặc đọc khoảng ngày xin xử lý lại  <- read_oracle() hoặc read_csv()
-    4. Đổi sang đúng cột, đúng kiểu của Bronze, thêm các cột metadata _*
-    5. Ghi vào Bronze
-    6. Ghi nhật ký chạy vào audit.etl_run_log
-
-Mã thoát báo cho Airflow: 0 = có dữ liệu mới, 1 = có bảng lỗi, 99 = không có gì mới (task Skipped).
-"""
-
 import argparse
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from pyspark.sql import Column, DataFrame, DataFrameReader, SparkSession
@@ -44,35 +17,24 @@ from common.spark_session import get_spark_session
 from common.watermark import build_incremental_predicate, build_window_predicate, get_last_watermark
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "bronze_tables.yaml"
-DATA_ROOT = Path(__file__).resolve().parents[2] / "data"  # thư mục chứa file CSV
-
-# Cột do pipeline thêm vào cuối mỗi dòng Bronze (không đến từ nguồn)
+DATA_ROOT = Path(__file__).resolve().parents[2] / "data" 
 METADATA_COLUMNS = ["_ingested_at", "_batch_code", "_batch_id", "_source_system", "_source_file", "_file_date"]
 
 ORACLE_URL = "jdbc:oracle:thin:@oracle-db:1521/XEPDB1"
-# Spark gửi biên chia luồng dạng chuỗi -> Oracle phải hiểu đúng định dạng này (tránh lỗi ORA-01843)
 ORACLE_SESSION_INIT = "ALTER SESSION SET NLS_TIMESTAMP_FORMAT='YYYY-MM-DD HH24:MI:SS.FF6'"
 CSV_FILE_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.csv")  # vd 2026-11-23.csv
+NO_NEW_DATA_EXIT_CODE = 99 
 
-NO_NEW_DATA_EXIT_CODE = 99  # xem infrastructure/airflow/plugins/spark_job_operator.py
-
-# Khoảng ngày xin xử lý lại: (từ ngày, đến ngày), tính cả 2 đầu. None = chạy bình thường theo mốc
 ReloadWindow = tuple[date, date]
 
 logger = get_logger("bronze_ingestor")
 
 
-# =====================================================================
+
 # Cấu hình: đọc bronze_tables.yaml
-# =====================================================================
+
 
 def load_sources(system: str, tables: list[str] | None = None) -> list[tuple[dict, dict]]:
-    """Danh sách (bảng Bronze, nguồn) của một hệ thống nguồn, theo thứ tự trong yaml.
-
-    Cấu hình của 1 nguồn = phần chung defaults.<system> + phần khai báo riêng của nguồn (phần riêng đè lên).
-    Vd system = "oracle" -> [(bảng customers, nguồn CUSTOMERS), (bảng stores, nguồn STORES), ...]
-    tables: chỉ lấy các bảng này, None = mọi bảng.
-    """
     pairs = []
     for table in load_table_configs(CONFIG_PATH):
         if tables is not None and table["name"] not in tables:
@@ -90,9 +52,9 @@ def describe_source(source: dict) -> str:
     return f"data/{source['folder']}"
 
 
-# =====================================================================
+
 # Bước 1: tạo bảng Bronze
-# =====================================================================
+
 
 def prepare_table(spark: SparkSession, table: dict, source: dict) -> tuple[str, dict[str, str]]:
     """Tạo bảng Bronze từ sql/ddl/bronze/<tên bảng>.sql nếu chưa có.
@@ -113,9 +75,9 @@ def prepare_table(spark: SparkSession, table: dict, source: dict) -> tuple[str, 
     return target, schema
 
 
-# =====================================================================
+
 # Bước 2: mốc nạp
-# =====================================================================
+
 
 def watermark_columns(source: dict) -> tuple[str, str]:
     """Cột dùng làm mốc nạp: (tên trong dữ liệu vừa đọc từ nguồn, tên trong bảng Bronze).
@@ -147,10 +109,10 @@ def check_reload_window(window: ReloadWindow, last_watermark) -> None:
         raise ValueError(f"--to-date {window[1]} vượt quá ngày đã nạp {last_date}: phần chưa nạp hãy chạy bình thường")
 
 
-# =====================================================================
+
 # Bước 3: đọc phần mới của nguồn
 # Mỗi nguồn có 1 hàm đọc, cùng dạng: (spark, source, last_watermark, window) -> DataFrame, None = không có gì mới
-# =====================================================================
+
 
 def read_oracle(spark: SparkSession, source: dict, last_watermark, window: ReloadWindow | None = None) -> DataFrame:
     """Đọc từ Oracle các dòng có watermark_column mới hơn mốc. Chưa có mốc (lần đầu) thì đọc cả bảng.
@@ -159,7 +121,9 @@ def read_oracle(spark: SparkSession, source: dict, last_watermark, window: Reloa
     if window:
         condition = build_window_predicate(source["watermark_column"], *window)
     else:
-        condition = build_incremental_predicate(source["watermark_column"], last_watermark)
+        condition = build_incremental_predicate(
+            source["watermark_column"], last_watermark, source.get("watermark_lookback_seconds", 0)
+        )
     if condition:
         query += f" WHERE {condition}"
 
@@ -196,7 +160,7 @@ def _read_in_parallel(spark: SparkSession, reader: DataFrameReader, query: str, 
     """Bảng lớn: chia khoảng [MIN, MAX] của cột chia luồng thành num_partitions phần, mỗi phần 1 luồng đọc."""
     column = _partition_column(source)
     bounds = _jdbc_reader(spark, f'SELECT MIN("{column}") AS "low", MAX("{column}") AS "high" FROM ({query})').load().first()
-    if bounds["low"] is None:  # không có dòng nào -> đọc 1 luồng là đủ
+    if bounds["low"] is None or bounds["low"] == bounds["high"]:  # rỗng hoặc chỉ 1 mốc -> đọc 1 luồng là đủ
         return reader
     return reader.options(
         partitionColumn=column,
@@ -251,6 +215,46 @@ READERS = {"oracle": read_oracle, "csv": read_csv}
 # Bước 4: đổi sang đúng cột, đúng kiểu của Bronze
 # =====================================================================
 
+def _bronze_column_expr(bronze_column: str, data_type: str, source: dict) -> Column:
+    columns, constants = source["columns"], source.get("constants", {})
+    if bronze_column in columns:
+        expr = F.col(columns[bronze_column])
+    elif bronze_column in constants:
+        expr = F.lit(constants[bronze_column])
+    else:
+        expr = F.lit(None)
+    return expr.cast(data_type)
+
+
+def _exclude_loaded_overlap(
+    spark: SparkSession,
+    rows: DataFrame,
+    source: dict,
+    schema: dict[str, str],
+    target: str,
+    bronze_watermark: str,
+    overlap_since,
+) -> DataFrame:
+    """Bỏ các dòng trong vùng giao (watermark >= overlap_since) đã có y hệt trong Bronze.
+
+    Dùng cùng cơ chế >= và lookback của Oracle để vừa không bỏ sót dòng trùng timestamp / commit muộn,
+    vừa không ghi trùng vào Bronze khi chạy lại mà không có dữ liệu mới.
+    """
+    missing = [c for c in source["columns"].values() if c not in rows.columns]
+    if missing:
+        raise ValueError(f"Nguồn thiếu cột {missing} (được ánh xạ trong {CONFIG_PATH.name})")
+
+    data_cols = list(schema)
+    existing = (
+        spark.table(target)
+        .filter((F.col("_source_system") == source["system"]) & (F.col(bronze_watermark) >= F.lit(overlap_since)))
+        .select(*[F.col(c).alias(f"__ex_{c}") for c in data_cols])
+        .distinct()
+    )
+    match_all = [_bronze_column_expr(c, schema[c], source).eqNullSafe(F.col(f"__ex_{c}")) for c in data_cols]
+    return rows.join(existing, match_all, "left_anti")
+
+
 def map_columns(df: DataFrame, source: dict, schema: dict[str, str]) -> DataFrame:
     """Tạo từng cột của bảng Bronze theo ánh xạ trong yaml, đúng thứ tự và đúng kiểu của DDL.
 
@@ -272,14 +276,7 @@ def map_columns(df: DataFrame, source: dict, schema: dict[str, str]) -> DataFram
     if no_source:
         logger.warning(f"Cột Bronze không có nguồn, để NULL: {no_source}")
 
-    def value_of(bronze_column: str) -> Column:
-        if bronze_column in columns:
-            return F.col(columns[bronze_column])
-        if bronze_column in constants:
-            return F.lit(constants[bronze_column])
-        return F.lit(None)
-
-    data = [value_of(c).cast(data_type).alias(c) for c, data_type in schema.items()]
+    data = [_bronze_column_expr(c, data_type, source).alias(c) for c, data_type in schema.items()]
     file_info = [c for c in ("_source_file", "_file_date") if c in df.columns]  # chỉ CSV có
     return df.select(*data, *file_info)
 
@@ -341,6 +338,11 @@ def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, 
         record.mark_skipped()
         return
 
+    if system == "oracle" and window is None and last_watermark is not None:
+        lookback = source.get("watermark_lookback_seconds", 0)
+        overlap_since = last_watermark - timedelta(seconds=lookback)
+        rows = _exclude_loaded_overlap(spark, rows, source, schema, target, bronze_watermark, overlap_since)
+
     rows = rows.cache()  # dùng 2 lần (đếm và ghi) nhưng chỉ đọc nguồn 1 lần
     try:
         # Đếm số dòng, mốc mới và giá trị sai kiểu trong 1 lần quét
@@ -354,7 +356,10 @@ def load_table(spark: SparkSession, table: dict, source: dict, ctx: RunContext, 
         if window:  # xử lý lại: ghi khoảng ngày đã đọc lại; mốc nạp của bảng không đổi
             record.set_watermarks(window[0], window[1])
         else:
-            record.set_watermarks(last_watermark, stats["new_watermark"] or last_watermark)
+            new_watermark = stats["new_watermark"]
+            if last_watermark is not None and new_watermark is not None:
+                new_watermark = max(last_watermark, new_watermark)
+            record.set_watermarks(last_watermark, new_watermark or last_watermark)
         if system == "csv":
             record.source_file_count = rows.select("_source_file").distinct().count()
 

@@ -119,7 +119,7 @@ def _drop_unchanged(versions: DataFrame, key: str, tracked: list[str]) -> DataFr
     group = Window.partitionBy(key, "_group")
     versions = (
         versions.withColumn("updated_at", F.max("updated_at").over(group))
-        .withColumn("_last_ingest", F.max(F.struct(*INGEST_COLUMNS)).over(group))
+        .withColumn("_last_ingest", F.max_by(F.struct(*INGEST_COLUMNS), "_ingested_at").over(group))
         .filter("_keep")
     )
     return versions.withColumns({c: F.col(f"_last_ingest.{c}") for c in INGEST_COLUMNS})

@@ -111,3 +111,17 @@ def test_other_keys_untouched(spark, table):
     table("01-02", ("01-01", "Hanoi"), ("01-01", "Hue", {"customer_id": "C2", "customer_code": 2}))
     table("03-11", ("03-10", "Da Nang"))
     assert history(spark, "C2") == [("Hue", "01-01", None, True)]
+
+
+def test_drop_unchanged_uses_ingested_at_regardless_of_ingest_columns_order(spark, table, monkeypatch):
+    from common import iceberg_writer
+
+    # Đảo thứ tự INGEST_COLUMNS để _batch_code đứng trước _ingested_at:
+    # nếu dùng F.max(struct) sẽ lấy nhầm batch 'z_old' (cũ hơn nhưng lớn hơn theo bảng chữ cái).
+    monkeypatch.setattr(iceberg_writer, "INGEST_COLUMNS", ["_batch_code", "_ingested_at", "_batch_id", "_source_file"])
+
+    table("01-02", ("01-01", "Hanoi", {"_batch_code": "z_old"}))
+    table("02-06", ("02-05", "Hanoi", {"_batch_code": "a_new"}))
+    row = spark.table(T).first()
+    assert row["_ingested_at"].strftime("%m-%d") == "02-06"
+    assert row["_batch_code"] == "a_new"

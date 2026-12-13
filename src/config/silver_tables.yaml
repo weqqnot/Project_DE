@@ -1,22 +1,11 @@
-# Thêm 1 bảng Silver mới:
-#   1. Khai báo bảng ở đây, job_class = class xử lý (<module>.<Class>, kế thừa BaseSilver)
-#   2. Viết class đó trong src/transform/tables/
-#   3. Tạo file DDL src/sql/ddl/silver/<name>.sql (tên file = name)
-#
-# source: tên bảng Bronze cần đọc (lakehouse.<source_space>.<source>). Bảng Bronze chứa mọi nguồn,
-#         phân biệt bằng _source_system; mốc nạp (watermark_column) tính riêng cho từng nguồn.
-
 defaults:
   catalog: lakehouse
   source_space: bronze
   target_space: silver
   quarantine_space: quarantine
-  quarantine_table: silver_rejects  # 1 bảng chung, cột table_rejects cho biết dòng lỗi thuộc bảng nào
+  quarantine_table: silver_rejects 
   watermark_column: _ingested_at
   dedup_order_by: [updated_at, _ingested_at]
-  # scd_type: 1 -> ghi đè dòng cũ
-  #           2 -> giữ lịch sử bằng valid_from / valid_to / is_current; MERGE theo primary_key + valid_from
-  # tracked_columns (chỉ scd_type 2): cột thay đổi thì sinh phiên bản mới
   scd_type: 1
 
 tables:
