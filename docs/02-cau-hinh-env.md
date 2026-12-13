@@ -52,8 +52,7 @@ Cột **Bắt buộc**: `có` = thiếu thì `docker compose` báo lỗi hoặc 
 | `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` | có | | Tài khoản đăng nhập http://localhost:8083 (tạo ở lần chạy đầu) |
 | `AIRFLOW__WEBSERVER__SECRET_KEY` | có | | Khoá ký session web. Chuỗi ngẫu nhiên bất kỳ |
 | `AIRFLOW__CORE__FERNET_KEY` | có | | Khoá mã hoá mật khẩu Connection/Variable trong DB Airflow. Sinh bằng lệnh ở mục 2 |
-| `AIRFLOW_ALERT_EMAIL_TO` | — | `alerts@example.com` | Hộp thư nhận email DAG thành công/thất bại |
-| `AIRFLOW_ALERT_SMTP_*` (6 biến) | — | Mailpit | Mặc định gửi vào Mailpit (http://localhost:8025). Gửi Gmail thật: bỏ `#` ở 6 dòng, xem [06-van-hanh-pipeline.md](06-van-hanh-pipeline.md#6-email-thông-báo) |
+| `AIRFLOW_ALERT_EMAIL_TO` | — | `alerts@example.com` | Hộp thư nhận email DAG thành công/thất bại (mọi thư vào Mailpit http://localhost:8025) |
 | `AIRFLOW_LOG_RETENTION_DAYS` | — | `30` | Không có trong `.env.example`. `airflow-log-cleanup` xoá log task cũ hơn số ngày này |
 
 ### Trino

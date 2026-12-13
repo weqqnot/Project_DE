@@ -58,14 +58,14 @@ x-airflow-common: &airflow-common
     AIRFLOW__WEBSERVER__BASE_URL: http://localhost:8083
     AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
     PYTHONPATH: /opt/airflow/src
-    # Email cảnh báo: mặc định Mailpit; SMTP thật đặt qua các biến AIRFLOW_ALERT_SMTP_* trong .env
+    # Email cảnh báo: gửi vào Mailpit (http://localhost:8025), không gửi ra Internet
     AIRFLOW_ALERT_EMAIL_TO: ${AIRFLOW_ALERT_EMAIL_TO:-alerts@example.com}
-    AIRFLOW__EMAIL__EMAIL_CONN_ID: ${AIRFLOW_ALERT_SMTP_CONN_ID:-smtp_default}
-    AIRFLOW__SMTP__SMTP_HOST: ${AIRFLOW_ALERT_SMTP_HOST:-mailpit}
-    AIRFLOW__SMTP__SMTP_PORT: "${AIRFLOW_ALERT_SMTP_PORT:-1025}"
-    AIRFLOW__SMTP__SMTP_SSL: "${AIRFLOW_ALERT_SMTP_SSL:-False}"
-    AIRFLOW__SMTP__SMTP_STARTTLS: "${AIRFLOW_ALERT_SMTP_STARTTLS:-False}"
-    AIRFLOW__SMTP__SMTP_MAIL_FROM: ${AIRFLOW_ALERT_SMTP_FROM:-airflow@example.com}
+    AIRFLOW__EMAIL__EMAIL_CONN_ID: smtp_default
+    AIRFLOW__SMTP__SMTP_HOST: mailpit
+    AIRFLOW__SMTP__SMTP_PORT: "1025"
+    AIRFLOW__SMTP__SMTP_SSL: "False"
+    AIRFLOW__SMTP__SMTP_STARTTLS: "False"
+    AIRFLOW__SMTP__SMTP_MAIL_FROM: airflow@example.com
     SPARK_CONF_DIR: /opt/spark/conf
     ORACLE_APP_USER: ${ORACLE_APP_USER}
     ORACLE_APP_USER_PASSWORD: ${ORACLE_APP_USER_PASSWORD}

@@ -179,7 +179,7 @@ docker system df
 
 ## 6. Email thông báo
 
-Thư gửi tới `AIRFLOW_ALERT_EMAIL_TO`, mặc định vào **Mailpit** http://localhost:8025 (hộp thư thử, không gửi ra Internet). Code: `infrastructure/airflow/plugins/alert_email.py`.
+Thư gửi tới `AIRFLOW_ALERT_EMAIL_TO`, vào **Mailpit** http://localhost:8025 (hộp thư thử, không gửi ra Internet). Code: `infrastructure/airflow/plugins/alert_email.py`.
 
 | Thư | Ai gửi, khi nào | Nội dung |
 |---|---|---|
@@ -189,14 +189,9 @@ Thư gửi tới `AIRFLOW_ALERT_EMAIL_TO`, mặc định vào **Mailpit** http:/
 
 Một lần lỗi = 2 thư (chi tiết của task + thư DỪNG). Batch = `run_id` của DAG con = `batch_code` trong `audit.etl_run_log`. Đổi người phụ trách: sửa `RESPONSIBLE` trong `alert_email.py`.
 
-Mailpit lưu thư trong volume `mailpit_data` (`MP_DATABASE=/data/mailpit.db`): tạo lại container không mất thư; giữ tối đa 5.000 thư / 30 ngày. Chỉ mất khi `docker compose down -v`.
+Mailpit lưu thư trong volume `mailpit_data` (`MP_DATABASE=/data/mailpit.db`): tạo lại container không mất thư; giữ tối đa 5.000 thư / 30 ngày. Chỉ mất khi `docker compose down -v`. Email chỉ để báo tin; hồ sơ gốc của mỗi lượt chạy là `audit.etl_run_log` / `audit.dq_check_results` (và DB Airflow được `pg-backup` sao lưu hằng ngày), nên không cần lưu trữ email riêng.
 
 **Thử email:** bật `alert_smoke_test`, **Trigger DAG**, chọn `mode` = `success` / `failed` / `killed`. Mở Mailpit: `success` → 1 thư `[Lakehouse][SUCCESS] alert_smoke_test`; `failed` / `killed` → thư `[Lakehouse][LỖI KỸ THUẬT] alert_smoke_test › probe` + thư `[Lakehouse][DỪNG] alert_smoke_test`. Thử xong **tắt** `alert_smoke_test`.
-
-**Gửi qua Gmail thật:**
-1. Trong `.env`, bỏ `#` ở 6 dòng `AIRFLOW_ALERT_SMTP_*`, điền địa chỉ gửi.
-2. `docker compose up -d airflow-scheduler airflow-webserver`
-3. Airflow → **Admin → Connections** → tạo `airflow_alerts_gmail`: loại **SMTP**, host `smtp.gmail.com`, cổng `587`, Login = địa chỉ gửi, Password = **App Password** của Gmail.
 
 Cảnh báo chất lượng dữ liệu (Superset): [05-chat-luong-du-lieu.md mục 5](05-chat-luong-du-lieu.md#5-cảnh-báo-tự-động-superset-alerts).
 
