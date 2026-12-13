@@ -5,7 +5,7 @@ Chạy script này để kiểm tra TOÀN BỘ hạ tầng Lakehouse tự độn
 Mỗi check sẽ in ra: [PASS] hoặc [FAIL] + lý do.
 
 Cách chạy:
-    python healthcheck_all.py
+    python tests/healthcheck_all.py
 
 Yêu cầu:
     - Docker đang chạy

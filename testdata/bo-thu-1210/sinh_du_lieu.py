@@ -1,9 +1,9 @@
 """Sinh 3 bộ dữ liệu thử pipeline (chuẩn bị ngày 10/12/2026). Chỉ ghi file, KHÔNG đụng Oracle / lakehouse.
 
 Cách chạy (từ thư mục gốc repo, không cần Docker):
-    python infrastructure/testdata/bo-thu-1210/sinh_du_lieu.py
+    python testdata/bo-thu-1210/sinh_du_lieu.py
 
-Kết quả nằm trong infrastructure/testdata/bo-thu-1210/ket-qua/:
+Kết quả nằm trong testdata/bo-thu-1210/ket-qua/:
     bo1-day-du/        Bộ 1: dữ liệu sạch, kiểm tra tính đầy đủ     CSV ngày 2026-12-10, Oracle updated_at ngày 10/12
     bo2-quy-tac-dq/    Bộ 2: dòng vi phạm từng luật DQ, đủ nhiều để  CSV ngày 2026-12-11, Oracle updated_at ngày 11/12
                        cảnh báo 1 (tỉ lệ dòng lỗi) kêu
@@ -406,8 +406,8 @@ def bo1_oracle_sql(customers, products, stores, sales, new_homes) -> str:
 -- =====================================================================
 -- Mọi dòng thêm / sửa có updated_at trong ngày 2026-12-10 (00:00 - 05:59).
 -- Cách chạy (Git Bash, từ thư mục gốc repo):
---   MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < infrastructure/testdata/bo-thu-1210/ket-qua/bo1-day-du/oracle.sql
--- Dọn: infrastructure/testdata/bo-thu-1210/99-don-dep.sql
+--   MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < testdata/bo-thu-1210/ket-qua/bo1-day-du/oracle.sql
+-- Dọn: testdata/bo-thu-1210/99-don-dep.sql
 --
 --   Phần A  kiểm tra trước khi ghi (chưa ghi bộ 1, nguồn chưa có dòng nào từ ngày 10/12)
 --   Phần B  chọn dòng có sẵn sẽ bị đổi, lưu bản gốc vào các bảng BT1210_* (99-don-dep.sql dùng để khôi phục)
@@ -743,7 +743,7 @@ def bo2_oracle_sql(customers, products, stores, sales) -> str:
 -- =====================================================================
 -- Chạy SAU KHI bộ 1 đã ghi VÀ đã chạy pipeline (sales bộ 2 trỏ tới khách / sản phẩm / cửa hàng của bộ 1).
 -- Mọi dòng có updated_at trong ngày 2026-12-11 (00:00 - 05:59). Chỉ thêm dòng mới, không sửa dòng có sẵn.
---   MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < infrastructure/testdata/bo-thu-1210/ket-qua/bo2-quy-tac-dq/oracle.sql
+--   MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < testdata/bo-thu-1210/ket-qua/bo2-quy-tac-dq/oracle.sql
 -- =====================================================================
 {SQL_HEADER}
 DECLARE

@@ -13,7 +13,7 @@ Số kỳ vọng chi tiết: `ket-qua/<bộ>/ky-vong.md`.
 ## 0. Sinh file (không cần Docker)
 
 ```bash
-python infrastructure/testdata/bo-thu-1210/sinh_du_lieu.py
+python testdata/bo-thu-1210/sinh_du_lieu.py
 ```
 
 Kết quả nằm trong `ket-qua/` (không đưa lên git; chạy lại ra y hệt).
@@ -28,7 +28,7 @@ Kết quả nằm trong `ket-qua/` (không đưa lên git; chạy lại ra y h�
 
 ## 2. Nạp và chạy từng bộ
 
-Chạy từ thư mục gốc repo, trong Git Bash (`B=infrastructure/testdata/bo-thu-1210/ket-qua`):
+Chạy từ thư mục gốc repo, trong Git Bash (`B=testdata/bo-thu-1210/ket-qua`):
 
 ```bash
 # Bộ 1
@@ -64,7 +64,7 @@ Dải mã: xem docstring đầu `sinh_du_lieu.py`.
 
 ## 4. Dọn dẹp
 
-1. Oracle: `MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < infrastructure/testdata/bo-thu-1210/99-don-dep.sql`
+1. Oracle: `MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < testdata/bo-thu-1210/99-don-dep.sql`
 2. CSV: xoá `data/*/2026-12-10.csv`, `data/*/2026-12-11.csv`, `data/sales/2026-12-12.csv`.
 3. Lakehouse: lùi từng bảng về snapshot đã ghi ở mục 1 theo `docs/platform/runbook-xu-ly-lai.md` (rollback snapshot).
    Bảng audit giữ nguyên (nhật ký thật của các lần chạy thử).

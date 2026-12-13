@@ -2,7 +2,7 @@
 -- DỌN DỮ LIỆU THỬ BỘ 1 + BỘ 2 KHỎI ORACLE (trả nguồn về như trước khi chạy oracle.sql)
 -- =====================================================================
 -- Cách chạy (Git Bash, từ thư mục gốc repo):
---   MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < infrastructure/testdata/bo-thu-1210/99-don-dep.sql
+--   MSYS_NO_PATHCONV=1 docker exec -i oracle-db sqlplus -s "/ as sysdba" < testdata/bo-thu-1210/99-don-dep.sql
 --
 -- Xoá / khôi phục:
 --   SALES      xoá đơn 82.000.000 - 82.999.999 (đơn bộ 1, bộ 2); trả 100 dòng cũ về bản gốc (BT1210_BAN_GOC)

@@ -1,0 +1,29 @@
+Cụ thể gồm 3 lượt test trong ket-qua/ và 2 file tiện ích:
+
+1. luot-d/ — Ca sự cố hạ tầng (tắt Oracle)
+2026-12-14.csv: 50 dòng sales CSV mới.
+Mục đích: Tắt Oracle trong lượt chạy này để kiểm chứng luồng Bronze CSV vẫn nạp bình thường (không bị chặn khi task Oracle lỗi) và kiểm tra hành vi báo lỗi/dừng tầng sau của Airflow.
+2. luot-e1/ — Ca phá dữ liệu tầng Silver (test DQ-06 / DQ-07 & rollback Silver)
+oracle.sql: Cập nhật cửa hàng Oracle 8201 (+100 m², updated_at = 2026-12-13 01:00) để kích hoạt SCD2, đồng thời lưu bản gốc vào bảng tạm NHOM3_CH_GOC.
+chen_trung_silver.sql: Cố tình chèn 1 dòng trùng (cùng store_id, is_current = true) vào lakehouse.silver.stores → ép job Silver dính lỗi DQ-06 (trùng khóa) / DQ-07 (có >1 bản hiện tại) để kiểm chứng cơ chế tự rollback và fail không retry.
+lui_silver_stores.sql: Rollback silver.stores về snapshot trước lúc chèn dòng trùng để trả bảng về trạng thái sạch.
+3. luot-e2/ — Ca phá dữ liệu Gold (test DQ-08) & lùi lô sai cả 3 tầng (DO-07)
+oracle.sql: Chèn 20 dòng sales Oracle mới (83100001–83100020), trong đó cố tình gài 1 đơn đặt ngày 2029-01-15 (làm lệch phạm vi gold.dim_date).
+chen_thua_gold.sql: Cố tình chèn 1 dòng thừa (sales_line_id = -1) vào lakehouse.gold.fact_sales → làm lệch số dòng với Silver để kiểm chứng DQ-08 (reconcile) chặn lỗi BLOCKER và rollback fact_sales.
+lui_lo_sai.sql: Kịch bản DO-07 — rollback snapshot Iceberg đồng bộ cả 3 tầng (bronze.sales, silver.sales, gold.dim_date, gold.fact_sales) về mốc trước lô E2.
+xoa_lo_sai.sql & oracle_sua.sql: Xóa lô sai trên Oracle rồi nạp lại "bản đúng" (19 dòng, đã bỏ đơn 2029) để kiểm chứng pipeline tự nạp lại chuẩn từ watermark đã lùi.
+4. File sinh dữ liệu & dọn dẹp
+sinh_du_lieu.py: Script sinh các file CSV/SQL ở trên (chỉ ghi ra file, không tác động DB).
+99-don-dep.sql: Dọn Oracle sau khi kiểm thử xong (khôi phục cửa hàng 8201 từ NHOM3_CH_GOC, xóa đơn 831%, xóa bảng tạm).
+1. Nhóm 1 — bo-thu-1210 (Đúng nghiệp vụ & DQ dòng)
+Bộ 1 (bo1-day-du): Dữ liệu sạch cả 4 bảng từ Oracle & CSV, có thêm mới, cập nhật SCD2 (đổi địa chỉ, đổi giá, nới diện tích, xóa mềm), 50 dòng trùng lặp, 100 dòng sửa số lượng → kiểm chứng tính đầy đủ (reconciliation), SCD2 đóng phiên bản cũ, dedup và giữ nguyên giá đã chụp.
+Bộ 2 (bo2-quy-tac-dq): Trộn lỗi từng dòng (DQ-01, DQ-02, DQ-03, DQ-05) vào cả master và sales (tạo 1.716 dòng Quarantine, gồm cả lỗi lan từ master sang sales) → kiểm chứng dòng lỗi bị cách ly nhưng pipeline vẫn SUCCESS, không làm gián đoạn luồng; đồng thời ghi nhận các ca lọt để cải thiện.
+Bộ 3 (bo3-loi-pipeline): File CSV thiếu cột quantity → kiểm chứng lỗi kỹ thuật cấp cấu trúc khiến Bronze retry 1 lần rồi Failed, chặn Silver/Gold chạy tiếp và gửi email cảnh báo.
+2. Nhóm 2 — nhom2-1211 (Vận hành chuẩn & tự phục hồi nhẹ)
+Lượt A: Dữ liệu mới ngày 12/12 có kiểm soát chặt (5 sản phẩm tăng giá để kiểm chứng đơn ngày 11/12 lấy giá cũ, đơn ngày 12/12 lấy giá mới; dòng vi phạm đồng thời DQ-02,DQ-05; kiểm tra pool Spark, RAM Docker và 2 cảnh báo Superset [DQ] & [Volume]).
+Lượt B: Trigger lại ngay khi không có dữ liệu mới → kiểm chứng Idempotency (Bronze Skipped, Silver/Gold rows_written = 0, _gold_loaded_at không bị ghi đè).
+Lượt C: Nạp file thiếu cột cho Failed → thay file đúng → bấm Clear (Downstream) trên Airflow → kiểm chứng quy trình sửa lỗi và chạy tiếp không bị trùng dữ liệu.
+3. Nhóm 3 — nhom3-1211 (Phá hoại có chủ đích & Rollback Iceberg)
+Lượt D: Tắt Oracle + thả 50 dòng CSV → kiểm chứng cô lập lỗi theo nguồn (CSV vẫn nạp được vào Bronze dù Oracle sập).
+Lượt E1: Cố tình chèn trùng vào silver.stores → kiểm chứng DQ-06 / DQ-07 ở tầng Silver bắt lỗi, tự rollback snapshot và Fail ngay không retry.
+Lượt E2: Cố tình chèn dòng thừa vào gold.fact_sales + gài lô sales có đơn năm 2029 → kiểm chứng DQ-08 ở tầng Gold chặn lệch số liệu, và thực hành quy trình DO-07: rollback Iceberg snapshot cả 3 tầng rồi xóa lô sai / nạp lại bản đúng.

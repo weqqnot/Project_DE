@@ -13,6 +13,14 @@ data/*
 # Ban sao luu Postgres (chua du lieu + hash mat khau), sinh boi service pg-backup
 backups/
 
+# Chi giu tren may, khong dua len Git: tai lieu bao cao, tai lieu cu, cau hinh cong cu Kiro
+.kiro/
+bao-cao/
+docs/KiemThu_Lakehouse_DataOps.xlsx
+docs/tai-lieu-cu-gop.md
+# Du lieu thu cu (ban dung nam o testdata/ goc repo)
+/infrastructure/testdata/
+
 # Python cache
 __pycache__/
 *.pyc
